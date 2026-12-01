@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Minus, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { AI_LISTING, AI_WORKSPACES, featureWorkspaces, modelListing } from './aiListing';
+import { AI_LISTING, AI_WORKSPACES, featureWorkspaces, isCatalogCardRemoved, isRetiredAiFeature, modelListing } from './aiListing';
 import Modal from '../../components/Modal/Modal';
 import './AIListingManager.css';
 
@@ -20,8 +20,8 @@ const EMPTY = {
   usdToPkrRate: DEFAULT_USD_TO_PKR_RATE,
   workspaces: ['pathology'],
 };
-const isDeleted = (feature) => feature.is_catalog_deleted === true || feature.is_catalog_deleted === 1 || feature.is_catalog_deleted === '1';
-const isConfigured = (feature) => !isDeleted(feature) && Boolean(feature.catalog_title);
+const isDeleted = isCatalogCardRemoved;
+const isConfigured = (feature) => !isDeleted(feature) && !isRetiredAiFeature(feature) && Boolean(feature.catalog_title);
 
 function formFor(feature) {
   if (!feature) return EMPTY;
@@ -54,7 +54,10 @@ export default function AIListingManager({ features, onSave, onRemove, onToggleF
   const [saving, setSaving] = useState(false);
   const selected = useMemo(() => features.find((feature) => String(feature.id) === String(form?.featureId)), [features, form?.featureId]);
   const configured = useMemo(() => features.filter(isConfigured).sort((first, second) => Number(first.catalog_display_order || 0) - Number(second.catalog_display_order || 0)), [features]);
-  const available = useMemo(() => features.filter((feature) => !isConfigured(feature) || String(feature.id) === String(form?.featureId)), [features, form?.featureId]);
+  const available = useMemo(() => features.filter((feature) => {
+    if (isRetiredAiFeature(feature)) return false;
+    return !isConfigured(feature) || String(feature.id) === String(form?.featureId);
+  }), [features, form?.featureId]);
   const sessionPricePkr = (Number(form?.sessionPriceUsd) || 0) * (Number(form?.usdToPkrRate) || 0);
 
   function startAdd() { setForm({ ...EMPTY, displayOrder: configured.length + 1 }); }

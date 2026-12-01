@@ -4,6 +4,7 @@ import { BrainCircuit } from 'lucide-react';
 import { aiSubscriptionService } from '../../services/aiSubscriptionService';
 import { useAuth } from '../../modules/auth/AuthProvider';
 import { isProtectedSuperAdmin } from '../../config/roles';
+import { isRetiredAiFeature } from '../../modules/ai/aiListing';
 import Modal from '../Modal/Modal';
 import './AISubscriptions.css';
 
@@ -38,9 +39,10 @@ export default function AISubscriptions({ selectedUserId, onUserOpened }) {
 
   // If regular System Administrator, only allow assigning features that this admin has paid for / is entitled to.
   // Super Administrator has no restriction.
-  const assignableFeatures = isSuperAdmin
+  const assignableFeatures = (isSuperAdmin
     ? features
-    : features.filter((f) => myEntitlements?.effective_feature_codes?.includes(f.feature_code));
+    : features.filter((f) => myEntitlements?.effective_feature_codes?.includes(f.feature_code))
+  ).filter((f) => !isRetiredAiFeature(f));
 
   const open = useCallback((account) => {
     const subscription = activeOf(account);

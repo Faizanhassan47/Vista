@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { aiSubscriptionService } from '../../services/aiSubscriptionService';
 import FilterBar from '../../components/FilterBar/FilterBar';
 import Pagination from '../../components/Pagination/Pagination';
-import { modelListing } from './aiListing';
+import { isRetiredAiFeature, modelListing } from './aiListing';
 import './AIFeatures.css';
 
 function accessState(feature, subscription) {
@@ -37,7 +37,7 @@ export default function AIFeatures() {
   const models = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return (data?.features || []).filter((feature) => {
-      if (!feature.catalog_title || feature.is_catalog_visible === false || feature.is_catalog_visible === 0 || feature.is_catalog_deleted === true || feature.is_catalog_deleted === 1) return false;
+      if (!feature.catalog_title || feature.is_catalog_visible === false || feature.is_catalog_visible === 0 || feature.is_catalog_deleted === true || feature.is_catalog_deleted === 1 || isRetiredAiFeature(feature)) return false;
       const detail = modelListing(feature);
       const state = accessState(feature, data?.subscription);
       const matchesQuery = !normalizedQuery || `${feature.feature_name} ${detail.category} ${detail.summary} ${detail.purpose}`.toLowerCase().includes(normalizedQuery);
@@ -49,7 +49,7 @@ export default function AIFeatures() {
     });
   }, [data, filter, query]);
 
-  const visibleFeatures = (data?.features || []).filter((feature) => feature.catalog_title && feature.is_catalog_visible !== false && feature.is_catalog_visible !== 0 && feature.is_catalog_deleted !== true && feature.is_catalog_deleted !== 1);
+  const visibleFeatures = (data?.features || []).filter((feature) => feature.catalog_title && feature.is_catalog_visible !== false && feature.is_catalog_visible !== 0 && feature.is_catalog_deleted !== true && feature.is_catalog_deleted !== 1 && !isRetiredAiFeature(feature));
   const searchSuggestions = useMemo(() => {
     const values = visibleFeatures.flatMap((feature) => {
       const detail = modelListing(feature);

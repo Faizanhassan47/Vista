@@ -22,12 +22,13 @@ import { viewerService } from '../../services/viewerService';
 import { apiFetch } from '../../api';
 import { API_BASE_URL } from '../../config';
 import { aiSubscriptionService } from '../../services/aiSubscriptionService';
-import { featureVisibleInWorkspace } from '../../modules/ai/aiListing';
+import { featureVisibleInWorkspace, isCatalogCardRemoved, isRetiredAiFeature } from '../../modules/ai/aiListing';
 import { grandqcService } from '../../services/grandqcService';
 import { qcClassColor } from './GrandQCOverlay';
 import './AiAnalysisPanel.css';
 
 function isPathologyViewerFeature(feature) {
+  if (isRetiredAiFeature(feature) || isCatalogCardRemoved(feature)) return false;
   return featureVisibleInWorkspace(feature, 'pathology')
     && feature.is_entitled && feature.is_active && feature.is_implemented && feature.user_enabled;
 }
@@ -597,19 +598,32 @@ export default function AiAnalysisPanel({
       setQcJob({ job_id: jobId, status: body.status || 'queued', progress: body.progress });
       if (qcPollRef.current) clearInterval(qcPollRef.current);
       let polling = false;
+      const stopPolling = (message) => {
+        if (qcPollRef.current) clearInterval(qcPollRef.current);
+        qcPollRef.current = null;
+        setRunning(false);
+        if (message) {
+          setQcError(message);
+          onError?.(message);
+        }
+      };
       const poll = async () => {
         if (polling) return;
         polling = true;
         try {
           const statusResponse = await apiFetch(`${API_BASE_URL}/api/qc/jobs/${encodeURIComponent(jobId)}`);
           const job = await statusResponse.json().catch(() => ({}));
+          // In-memory jobs disappear after backend restart — stop instead of spamming 404s.
+          if (statusResponse.status === 404 || statusResponse.status === 401) {
+            setQcJob(null);
+            stopPolling('GrandQC job was lost after a backend restart. Start a new run.');
+            return;
+          }
           if (!statusResponse.ok) throw new Error(typeof job.detail === 'string' ? job.detail : 'Unable to retrieve GrandQC job');
           setQcJob(job);
           const status = String(job.status || '').toLowerCase();
           if (['completed', 'failed', 'cancelled', 'canceled'].includes(status)) {
-            clearInterval(qcPollRef.current);
-            qcPollRef.current = null;
-            setRunning(false);
+            stopPolling();
             if (status === 'completed') {
               const analysisId = job.analysis_id || job.result?.analysis_id || job.result?.id;
               if (analysisId) {
@@ -653,14 +667,16 @@ export default function AiAnalysisPanel({
     setCancelling(true);
     try {
       const response = await apiFetch(`${API_BASE_URL}/api/qc/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
-      if (!response.ok) {
+      // 404 means the job is already gone (e.g. backend restarted) — treat as cancelled.
+      if (!response.ok && response.status !== 404) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.detail || 'Could not cancel GrandQC');
       }
       if (qcPollRef.current) clearInterval(qcPollRef.current);
       qcPollRef.current = null;
       setRunning(false);
-      setQcJob((current) => ({ ...current, status: 'cancelled' }));
+      setQcJob(null);
+      setQcError('');
     } catch (error) { onError?.(error.message); }
     finally { setCancelling(false); }
   }, [qcJob, onError]);
