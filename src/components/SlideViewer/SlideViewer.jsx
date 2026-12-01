@@ -5,6 +5,7 @@ import RadiologyViewer from './RadiologyViewer';
 import Tabs from '../Tabs/Tabs';
 import { apiFetch } from '../../api';
 import { API_BASE_URL } from '../../config';
+import { XrayPanel } from './XrayPanel';
 import '../WsiViewer/AiAnalysisPanel.css';
 import './SlideViewer.css';
 
@@ -74,6 +75,7 @@ function PictureAiPanel({ slide }) {
                 {scores.map(([name, score]) => <p key={name} className="ai-panel-subtitle">{name}: {Number(score).toFixed(4)}</p>)}
               </div>
             )}
+            <XrayPanel slide={slide} />
           </>
         )}
       </section>

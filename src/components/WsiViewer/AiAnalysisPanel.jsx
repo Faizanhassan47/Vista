@@ -305,6 +305,7 @@ export default function AiAnalysisPanel({
         const available = (data?.features || []).filter((feature) => (
           feature.feature_code !== 'NEUROMRI_SLICE_CLASSIFICATION'
           && feature.feature_code !== 'TOTALSEGMENTATOR'
+          && feature.feature_code !== 'XRAY_CHEST_ANALYSIS'
           && feature.is_entitled && feature.is_active && feature.is_implemented && feature.user_enabled
         ));
         setSelectedFeatureCode((current) => available.some((feature) => feature.feature_code === current)
