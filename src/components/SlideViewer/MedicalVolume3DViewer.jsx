@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Sliders } from 'lucide-react';
 import { apiFetch } from '../../api';
 import { API_BASE_URL } from '../../config';
 import { findHuTissuePreset, HU_TISSUE_PRESETS } from './huTissuePresets';
@@ -66,8 +66,8 @@ function summarize(values) {
     if (value < min) min = value;
     if (value > max) max = value;
     if (index % step === 0) {
-      all.push(value);
-      if (value > 0) foreground.push(value);
+    all.push(value);
+    if (value > 0) foreground.push(value);
     }
   }
   const pick = (list) => {
@@ -385,14 +385,16 @@ export default function MedicalVolume3DViewer({
   showCrosshair = false,
   externalThreshold = null,
   onCommitThreshold = null,
-  dockControls = null,
   segmentation = null,
 }) {
   const host = useRef(null);
   const scene = useRef(null);
+  const settingsRef = useRef(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [status, setStatus] = useState('Loading volume…');
   const [preview, setPreview] = useState(false);
   const [preset, setPreset] = useState(hu ? 'Soft tissue' : 'Brain detail');
+  const [volumeFilter, setVolumeFilter] = useState('bones');
   const [quality, setQuality] = useState('balanced');
   const [dimensions, setDimensions] = useState('');
   const cameraRef = useRef(null);
@@ -668,6 +670,7 @@ export default function MedicalVolume3DViewer({
           setHuOpacity(shared.opacity ?? 55);
           setThresholdOn(true);
           setHuVisible(true);
+          paintThreshold(shared.low, shared.high, shared.color, shared.opacity ?? 55);
         } else if (!hu) {
           const mid = intensityPresetRange('mid', payload.range);
           if (mid) {
@@ -687,6 +690,8 @@ export default function MedicalVolume3DViewer({
           if (!scene.current) return;
           scene.current.view.resize();
           if (!saved) scene.current.renderer.resetCamera();
+          const active = externalRef.current;
+          if (active) paintThreshold(active.low, active.high, active.color, active.opacity ?? 55);
           scene.current.view.getRenderWindow().render();
         });
       })
@@ -881,6 +886,11 @@ export default function MedicalVolume3DViewer({
     applyVolumeLook(name);
   }
 
+  function updateVolumeFilter(next) {
+    setVolumeFilter(next);
+    applyVolumeLook(next);
+  }
+
   function ensureSurface(contourValue) {
     const current = scene.current;
     if (!current?.image) return;
@@ -909,68 +919,49 @@ export default function MedicalVolume3DViewer({
     current.surfaceReady = true;
   }
 
-  function paintThreshold(low, high, colorName, opacityPct, rebuildSurface = false) {
+  function paintThreshold(low, high, _colorName, opacityPct) {
     const current = scene.current;
     const scalars = current?.image?.getPointData()?.getScalars()?.getData();
     if (!current || !scalars) return;
-    const isolated = Boolean(externalRef.current?.isolate || isolate);
-    current.actor.setVisibility(!isolated);
-    if (!isolated) {
-      const step = Math.min(...(current.spacing || [1]));
-      current.actor.getProperty().setScalarOpacityUnitDistance(0, step * 36);
-    }
-    const rgb = THRESHOLD_COLORS[colorName] || THRESHOLD_COLORS.red;
-    const property = current.surface.getProperty();
-    property.setColor(...rgb);
-    property.setOpacity(opacityPct <= 0 ? 0 : opacityPct / 100);
-    property.setAmbient(0.2);
-    property.setDiffuse(0.75);
-    property.setSpecular(0.3);
-    property.setSpecularPower(16);
-    const { mask, count: matched } = thresholdMask(scalars, low, high);
-    const count = largestOnlyRef.current ? keepLargestComponent(mask, current.dims, current.spacing) : matched;
-    if (!count) {
-      current.overlay.setVisibility(false);
-      current.surface.setVisibility(false);
-      current.surfaceReady = false;
-      current.thresholdOn = false;
+    const matched = thresholdMask(scalars, low, high).count;
+    current.overlay?.setVisibility(false);
+    current.surface?.setVisibility(false);
+    if (!matched) {
+      current.thresholdOn = true;
+      current.actor.setVisibility(true);
+      current.opacityFn.removeAllPoints();
+      current.opacityFn.addPoint(low - 1, 0);
+      current.opacityFn.addPoint(high + 1, 0);
+      current.actor.getProperty().modified();
       return;
     }
     current.thresholdOn = true;
-    const maskImage = vtkImageData.newInstance();
-    maskImage.setDimensions(...current.dims);
-    maskImage.setSpacing(...current.spacing);
-    maskImage.setOrigin(...(current.image.getOrigin?.() || [0, 0, 0]));
-    maskImage.getPointData().setScalars(vtkDataArray.newInstance({
-      name: 'ThresholdMask',
-      values: Float32Array.from(mask),
-      numberOfComponents: 1,
-    }));
-    current.overlayMapper.setInputData(maskImage);
-    if (current.overlayMapper.setBlendModeToComposite) current.overlayMapper.setBlendModeToComposite();
-    if (current.overlayMapper.setAutoAdjustSampleDistance) current.overlayMapper.setAutoAdjustSampleDistance(false);
-    const step = Math.min(...(current.spacing || [1]));
-    current.overlayMapper.setSampleDistance(step);
-    current.surfaceReady = true;
-    applyThresholdTransfer(
-      current.overlay.getProperty(),
-      current.overlayColor,
-      current.overlayOpacity,
-      colorName,
-      opacityPct,
-      current.spacing,
-      current.dims,
-    );
-    current.overlay.setVisibility(opacityPct > 0 && current.surfaceReady);
-    if (surfaceOnRef.current) {
-      current.cubes.setInputData(maskImage);
-      current.cubes.setContourValue(0.5);
-      current.surface.getProperty().setColor(...rgb);
-      current.surface.getProperty().setOpacity(Math.max(0.2, opacityPct / 100));
-      current.surface.setVisibility(true);
-    } else {
-      current.surface.setVisibility(false);
-    }
+    current.actor.setVisibility(true);
+    const property = current.actor.getProperty();
+    const peak = opacityPct <= 0 ? 0.35 : Math.min(0.9, 0.35 + opacityPct / 200);
+    const span = Math.max(high - low, 1);
+    current.color.removeAllPoints();
+    current.opacityFn.removeAllPoints();
+    current.color.addRGBPoint(low, 0.15, 0.15, 0.15);
+    current.color.addRGBPoint(low + span * 0.5, 0.62, 0.62, 0.62);
+    current.color.addRGBPoint(high, 1, 1, 1);
+    // Keep the zero points a full HU outside the range. A tiny epsilon is merged
+    // by VTK and the visible points disappear.
+    current.opacityFn.addPoint(low - 1, 0);
+    current.opacityFn.addPoint(low, peak);
+    current.opacityFn.addPoint(high, peak);
+    current.opacityFn.addPoint(high + 1, 0);
+    if (property.setUseGradientOpacity) property.setUseGradientOpacity(0, false);
+    if (property.setInterpolationTypeToNearest) property.setInterpolationTypeToNearest();
+    property.setShade(true);
+    property.setAmbient(0.35);
+    property.setDiffuse(0.7);
+    const step = Math.min(...(current.spacing || [1]).map((value) => (Number.isFinite(value) && value > 0 ? value : 1)));
+    property.setScalarOpacityUnitDistance(0, step * 4);
+    current.color.modified();
+    current.opacityFn.modified();
+    property.modified();
+    current.mapper?.modified();
   }
 
   function updateOpacity(value) {
@@ -1054,12 +1045,14 @@ export default function MedicalVolume3DViewer({
     const current = scene.current;
     if (!current?.image || !current.overlay) return;
     if (!externalThreshold) {
-      if (current.overlay.getVisibility() || current.surface.getVisibility()) {
+      if (current.thresholdOn || current.overlay.getVisibility() || current.surface.getVisibility()) {
         current.overlay.setVisibility(false);
         current.surface.setVisibility(false);
         current.actor.setVisibility(true);
-        applyTransfer(current.actor.getProperty(), current.color, current.opacityFn, preset, hu || (current.range?.min ?? 0) < -200, current.range, current.spacing, true);
+        current.thresholdOn = false;
+        restorePresetTransfer();
         current.view.getRenderWindow().render();
+        setThresholdOn(false);
       }
       return;
     }
@@ -1204,11 +1197,29 @@ export default function MedicalVolume3DViewer({
     setQuality(next);
   }
 
+  useEffect(() => {
+    if (!settingsOpen) return undefined;
+    const onPointer = (event) => {
+      if (settingsRef.current && !settingsRef.current.contains(event.target)) {
+        setSettingsOpen(false);
+      }
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [settingsOpen]);
+
   if (compact) {
-    return (
+  return (
       <div className="radiology-3d-layout radiology-3d-layout--compact">
-        <div className="viewer radiology-stage medical-canvas radiology-3d">
-          <div ref={host} className="radiology-3d__canvas" />
+      <div className="viewer radiology-stage medical-canvas radiology-3d">
+        <div ref={host} className="radiology-3d__canvas" />
           <div className="radiology-overlay radiology-overlay--tl">
             <span>{preview ? 'Preview' : quality}{dimensions ? ` · ${dimensions}` : ''}</span>
             {showCrosshair && cursor ? (
@@ -1216,7 +1227,7 @@ export default function MedicalVolume3DViewer({
                 A{cursor.axial + 1}/C{cursor.coronal + 1}/S{cursor.sagittal + 1}
               </span>
             ) : null}
-          </div>
+      </div>
           {status ? <p className="viewer-hint-bar">{status}</p> : null}
         </div>
       </div>
@@ -1224,7 +1235,7 @@ export default function MedicalVolume3DViewer({
   }
 
   const controls = (
-      <aside className={`imaging-panel${dockControls ? ' imaging-panel--docked' : ''}`} aria-label="3D imaging controls">
+      <div className="radiology-3d__settings-panel" aria-label="3D imaging controls">
         <div className="imaging-panel__section">
           <h3>Display</h3>
           <p className="imaging-dims">{dimensions || 'Loading…'}</p>
@@ -1241,8 +1252,8 @@ export default function MedicalVolume3DViewer({
                 {asclepiosOptions.map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
-              </select>
-            </label>
+          </select>
+        </label>
           ) : (
             <label>Rendering preset
               <select value={preset} onChange={(event) => updatePreset(event.target.value)} disabled={thresholdOn && huVisible}>
@@ -1252,28 +1263,33 @@ export default function MedicalVolume3DViewer({
           )}
           {hu && (
             <p className="imaging-note">
-              Clinical volume looks from Asclepios (Bones, Soft Skin, Airways, MIP…). Threshold Apply still works as an exact HU mask.
+              Clinical volume looks from Asclepios (Bones, Soft Skin, Airways, MIP…). HU thresholding keeps the original grayscale scalars and hides values outside the range.
             </p>
           )}
-          <label>Quality
+        <label>Quality
             <select value={quality} onChange={(event) => changeQuality(event.target.value)}>
               <option value="preview">Preview (fast)</option>
-              <option value="balanced">Balanced</option>
-              <option value="high">High quality</option>
-            </select>
-          </label>
+            <option value="balanced">Balanced</option>
+            <option value="high">High quality</option>
+          </select>
+        </label>
           <label>Volume opacity {opacity}%
             <input type="range" min="10" max="100" value={opacity} onChange={(event) => updateOpacity(Number(event.target.value))} disabled={thresholdOn && huVisible} />
           </label>
         </div>
 
         <div className="imaging-panel__section">
-          <h3>Threshold</h3>
+          <h3>{hu ? 'HU thresholding' : 'Intensity thresholding'}</h3>
           <form className="imaging-stack" onSubmit={applyThreshold}>
             <label className="imaging-check">
-              <input type="checkbox" checked={huVisible} onChange={(event) => toggleOverlay(event.target.checked)} />
-              Show overlay
+              <input type="checkbox" checked={huVisible && thresholdOn} onChange={(event) => toggleOverlay(event.target.checked)} />
+              {hu ? 'Enable HU thresholding' : 'Enable intensity thresholding'}
             </label>
+            <p className="imaging-note">
+              {hu
+                ? 'The volume keeps its CT grayscale. Voxels outside the range are transparent. Clipping stays independent.'
+                : 'MRI values are native signal, not Hounsfield units.'}
+            </p>
             {hu ? (
               <>
                 <label>Material / tissue
@@ -1372,44 +1388,17 @@ export default function MedicalVolume3DViewer({
                 />
               </label>
             </div>
-            <label>Color
-              <select value={huColor} onChange={(event) => updateThresholdColor(event.target.value)}>
-                <option value="red">Red</option>
-                <option value="green">Green</option>
-                <option value="blue">Blue</option>
-                <option value="yellow">Yellow</option>
-              </select>
-            </label>
-            <label>Overlay opacity {huOpacity}%
+            <label>Visible density {huOpacity}%
               <input type="range" min="0" max="100" value={huOpacity} onChange={(event) => updateThresholdOpacity(Number(event.target.value))} />
             </label>
             <div className="imaging-actions">
-              <label className="imaging-check"><input type="checkbox" checked={Boolean(externalThreshold?.isolate) || isolate} onChange={(event) => {
-                const checked = event.target.checked;
-                setIsolate(checked);
-                const low = Number(huMin);
-                const high = Number(huMax);
-                if (onCommitThreshold && Number.isFinite(low) && Number.isFinite(high) && thresholdOn) {
-                  onCommitThreshold({ low, high, color: huColor, opacity: huOpacity, isolate: checked });
-                }
-              }} /> Isolate range</label>
-              <label className="imaging-check"><input type="checkbox" checked={largestOnly} onChange={(event) => {
-                largestOnlyRef.current = event.target.checked;
-                setLargestOnly(event.target.checked);
-                const low = Number(huMin);
-                const high = Number(huMax);
-                if (thresholdOn && huVisible && Number.isFinite(low) && Number.isFinite(high)) {
-                  paintThreshold(low, high, huColor, huOpacity);
-                  render();
-                }
-              }} /> Largest piece only</label>
               <button type="submit" className="btn-control-secondary">Apply</button>
-              <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Clear</button>
+              <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Reset</button>
             </div>
             {huError && <p className="imaging-note imaging-note--error">{huError}</p>}
             {thresholdOn && (
               <p className="imaging-note">
-                Colored voxels are inside {huMin}–{huMax} {unitLabel}, the same inclusive range as the 2D slice.
+                Grayscale voxels inside {huMin}–{huMax} {unitLabel} stay visible. Values outside that range are hidden. This is the same range as the 2D slice.
               </p>
             )}
           </form>
@@ -1494,7 +1483,7 @@ export default function MedicalVolume3DViewer({
         </details>
 
         <div className="imaging-panel__section">
-          <h3>Camera</h3>
+        <h3>Camera</h3>
           <div className="imaging-actions">
             <button type="button" className="btn-control-secondary" onClick={() => { scene.current?.renderer.resetCamera(); render(); }}>Fit</button>
             <button type="button" className="btn-control-secondary" onClick={() => { scene.current?.renderer.resetCamera(); render(); }}>Reset</button>
@@ -1509,11 +1498,11 @@ export default function MedicalVolume3DViewer({
               : (hu ? 'CT volumes use calibrated HU (same scale as 2D). Enable surface after Apply for a contour view.' : 'Presets use this volume’s own intensities.')}
           </p>
         </div>
-      </aside>
+      </div>
   );
 
   return (
-    <div className="radiology-3d-layout">
+    <div className="radiology-3d-layout radiology-3d-layout--overlay">
       <div className="viewer radiology-stage medical-canvas radiology-3d">
         <div ref={host} className="radiology-3d__canvas" />
         {showCrosshair && cursor ? (
@@ -1523,8 +1512,24 @@ export default function MedicalVolume3DViewer({
             </span>
           </div>
         ) : null}
+        <div className="radiology-3d__settings" ref={settingsRef}>
+          <button
+            type="button"
+            className={`btn-toolbar radiology-3d__settings-toggle${settingsOpen ? ' btn-toolbar--active' : ''}`}
+            aria-expanded={settingsOpen}
+            aria-controls="radiology-3d-settings-panel"
+            onClick={() => setSettingsOpen((value) => !value)}
+          >
+            <Sliders size={14} aria-hidden="true" />
+            3D settings
+          </button>
+          {settingsOpen && (
+            <div id="radiology-3d-settings-panel" className="radiology-3d__settings-menu" role="dialog" aria-label="3D settings">
+              {controls}
+            </div>
+          )}
+        </div>
       </div>
-      {dockControls ? createPortal(controls, dockControls) : controls}
     </div>
   );
 }

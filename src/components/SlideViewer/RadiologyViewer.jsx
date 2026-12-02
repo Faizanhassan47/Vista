@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Box, ChevronDown, Columns2, Hand, Loader2, Maximize2, RotateCcw, Scan, SunMedium, ZoomIn, ZoomOut } from 'lucide-react';
+import { Box, Columns2, Hand, Maximize2, RotateCcw, Scan, SunMedium, ZoomIn, ZoomOut } from 'lucide-react';
 import '../WsiViewer/AiAnalysisPanel.css';
+import '../WsiViewer/WsiViewer.css';
+import '../WsiViewer/ViewerToolbar.css';
 import MedicalVolume3DViewer from './MedicalVolume3DViewer';
-import { TotalSegmentatorPanel } from './TotalSegmentatorPanel';
-import { XrayPanel } from './XrayPanel';
 import RadiologyMprViewer from './RadiologyMprViewer';
+import RadiologyAiPanel from './RadiologyAiPanel';
 import { findHuTissuePreset, HU_TISSUE_PRESETS } from './huTissuePresets';
+import Tabs from '../Tabs/Tabs';
 import { apiFetch } from '../../api';
 import { API_BASE_URL } from '../../config';
 
@@ -33,176 +35,7 @@ function midCursor(counts) {
   };
 }
 
-function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result, busy, error, onRun, onVerified, onSegOverlay, onSegState }) {
-  const [open, setOpen] = useState(true);
-  const [feature, setFeature] = useState('neuromri');
-  const [verifyError, setVerifyError] = useState('');
-  const [verifying, setVerifying] = useState(false);
-  const storedModality = String(meta?.calibration?.modality || '').toUpperCase();
-  const dicomModality = slide?.file_type === 'dicom-stack' ? String(meta?.modality || '').toUpperCase() : '';
-  const modality = storedModality || dicomModality;
-  const isMr = modality === 'MR' || modality === 'MRI';
-  const isCt = modality === 'CT';
-  const needsMriVerification = slide?.file_type === 'nifti' && !isMr && !isCt;
-  const isNifti = slide?.file_type === 'nifti';
-  const activePlane = viewMode === '3d'
-    ? 'axial'
-    : (viewMode === 'mpr' ? (plane === '3d' ? 'axial' : plane) : (isNifti ? plane : 'axial'));
-  const activeIndex = (viewMode === 'mpr' || viewMode === '3d') ? (mprCursor?.[activePlane] ?? index) : index;
-  useEffect(() => {
-    if (modality === 'CR' || modality === 'DX') setFeature('xray');
-    else setFeature(isCt ? 'totalseg' : 'neuromri');
-  }, [slide?.id, isCt, modality]);
-  if (!meta) return null;
-  const showModel = isMr;
-  const scores = result?.class_scores ? Object.entries(result.class_scores).sort((a, b) => b[1] - a[1]) : [];
-  return (
-    <section className="ai-panel" aria-label="AI analysis">
-      <div
-        className="ai-panel-header"
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => (event.key === 'Enter' || event.key === ' ') && setOpen((value) => !value)}
-      >
-        <div className="ai-panel-header-left">
-          <Activity size={15} aria-hidden="true" />
-          <div>
-            <p className="ai-panel-title">AI Analysis</p>
-            {result && !result.stale && (
-              <p className="ai-panel-subtitle">{result.predicted_class} · NeuroMRI EfficientNet-B0</p>
-            )}
-          </div>
-        </div>
-        <ChevronDown size={14} className={`ai-panel-chevron${open ? ' ai-panel-chevron--open' : ''}`} aria-hidden="true" />
-      </div>
-      {open && (
-        <>
-          <p className="ai-disclaimer" role="note">
-            <AlertTriangle size={11} aria-hidden="true" /> Research Use Only — Not for Clinical Diagnosis
-          </p>
-          <div className="ai-feature-selector">
-            <p className="ai-feature-selector__label">AI features on this study</p>
-            <div className="ai-feature-list">
-              <div className={`ai-feature-list__item${feature === 'neuromri' ? ' is-selected' : ''}`}>
-                <div>
-                  <strong>NeuroMRI EfficientNet-B0</strong>
-                  <span>{result && !result.stale ? 'Showing this slice' : 'Not run on this slice'}</span>
-                  <p className="ai-feature-selector__description">Classifies one selected 2D brain MRI slice into 10 dataset categories.</p>
-                </div>
-                <div className="ai-feature-list__actions">
-                  <button type="button" aria-pressed={feature === 'neuromri'} onClick={() => setFeature('neuromri')}>{feature === 'neuromri' ? 'Selected' : 'Use'}</button>
-                </div>
-              </div>
-              <div className={`ai-feature-list__item${feature === 'xray' ? ' is-selected' : ''}`}>
-                <div>
-                  <strong>TorchXRayVision DenseNet-121</strong>
-                  <span>Chest X-ray scores</span>
-                  <p className="ai-feature-selector__description">Eighteen research scores for one PNG, JPG, or uncompressed CR/DX radiograph.</p>
-                </div>
-                <div className="ai-feature-list__actions">
-                  <button type="button" aria-pressed={feature === 'xray'} onClick={() => setFeature('xray')}>{feature === 'xray' ? 'Selected' : 'Use'}</button>
-                </div>
-              </div>
-              <div className={`ai-feature-list__item${feature === 'totalseg' ? ' is-selected' : ''}`}>
-                <div>
-                  <strong>TotalSegmentator</strong>
-                  <span>Anatomical segmentation</span>
-                  <p className="ai-feature-selector__description">Segments supported CT and MRI anatomical structures on a verified volume.</p>
-                </div>
-                <div className="ai-feature-list__actions">
-                  <button type="button" aria-pressed={feature === 'totalseg'} onClick={() => setFeature('totalseg')}>{feature === 'totalseg' ? 'Selected' : 'Use'}</button>
-                </div>
-              </div>
-            </div>
-            <p className="ai-feature-selector__description">Choose one model. Scores and masks are research outputs, not a diagnosis.</p>
-          </div>
-          {feature === 'xray' ? (
-            <XrayPanel slide={slide} index={activeIndex} />
-          ) : feature === 'totalseg' ? (
-            <TotalSegmentatorPanel
-              embedded
-              slide={slide}
-              meta={meta}
-              viewMode={viewMode}
-              plane={activePlane}
-              index={activeIndex}
-              onOverlay={onSegOverlay}
-              onState={onSegState}
-            />
-          ) : !showModel ? (
-            needsMriVerification ? (
-              <div className="ai-feature-selector">
-                <p className="ai-feature-selector__description">This NIfTI volume has no verified MRI modality. NIfTI is a file format, not a modality, so classification stays off until an authorized user confirms the source is MRI. Intensities and the filename are not used as proof.</p>
-                <div className="ai-actions">
-                  <button type="button" className="ai-action-btn" disabled={verifying} onClick={async () => {
-                    setVerifying(true);
-                    setVerifyError('');
-                    try {
-                      const response = await apiFetch(`${API_BASE_URL}/api/ai/neuromri/verify-modality`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ slide_id: slide.id }),
-                      });
-                      const body = await response.json().catch(() => ({}));
-                      if (!response.ok) throw new Error(body.detail || 'MRI verification was not saved');
-                      onVerified?.(body);
-                    } catch (err) {
-                      setVerifyError(err.message || 'MRI verification was not saved');
-                    } finally {
-                      setVerifying(false);
-                    }
-                  }}>{verifying ? 'Saving MRI verification…' : 'Verify this study as MRI'}</button>
-                </div>
-                {verifyError && <p className="imaging-note imaging-note--error">{verifyError}</p>}
-              </div>
-            ) : (
-              <p className="ai-feature-selector__description">NeuroMRI classifies brain MRI slices only. This study is {isCt ? 'CT' : (modality || 'not marked as MR')}, so the model stays off. CT viewing and HU tools are unchanged.</p>
-            )
-          ) : (
-            <>
-              {busy && (
-                <div className="ai-progress-card" role="status">
-                  <div className="ai-progress-header">
-                    <div className="ai-progress-title-row">
-                      <Loader2 size={13} className="spin ai-progress-spinner" aria-hidden="true" />
-                      <span className="ai-progress-stage">Running NeuroMRI on the selected slice…</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-              {!busy && (
-                <div className="ai-actions">
-                  <button
-                    type="button"
-                    className="ai-action-btn"
-                    onClick={() => onRun({ slide_id: slide.id, plane: activePlane, index: activeIndex, frame_index: 0 })}
-                  >
-                    Classify selected slice
-                  </button>
-                </div>
-              )}
-              {error && <p className="imaging-note imaging-note--error">{error}</p>}
-              {result && (
-                <div className="ai-feature-selector">
-                  {result.stale && <p className="ai-feature-selector__description">This result is for a previous slice. Classify the current slice again.</p>}
-                  <p className="ai-panel-subtitle">Predicted class: {result.predicted_class}</p>
-                  <p className="ai-panel-subtitle">{result.model_version} · {result.source?.modality || 'MR'} · {result.source?.plane || 'frame'} {result.source?.slice_index ?? result.source?.frame_index}</p>
-                  {scores.map(([name, score]) => (
-                    <p key={name} className="ai-panel-subtitle">{name}: {Number(score).toFixed(4)}</p>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-export default function RadiologyViewer({ slide, onError }) {
+export default function RadiologyViewer({ slide, onError, activePanel = 'findings' }) {
   const shellRef = useRef(null);
   const stageRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -218,7 +51,7 @@ export default function RadiologyViewer({ slide, onError }) {
   const [frameError, setFrameError] = useState('');
   const [viewMode, setViewMode] = useState('2d');
   const [panelOpen, setPanelOpen] = useState(true);
-  const [volumeControlsHost, setVolumeControlsHost] = useState(null);
+  const [inspectorTab, setInspectorTab] = useState(activePanel === 'ai' ? 'ai' : 'findings');
   const [tool, setTool] = useState('zoom');
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -243,6 +76,9 @@ export default function RadiologyViewer({ slide, onError }) {
   const [huError, setHuError] = useState('');
   const [huTissueId, setHuTissueId] = useState('air');
   const [appliedThreshold, setAppliedThreshold] = useState(null);
+  const [thresholdWindowMode, setThresholdWindowMode] = useState('auto');
+  const [thresholdCenter, setThresholdCenter] = useState('40');
+  const [thresholdWidth, setThresholdWidth] = useState('400');
   const [isolateRange, setIsolateRange] = useState(false);
   const [neuro, setNeuro] = useState(null);
   const [neuroBusy, setNeuroBusy] = useState(false);
@@ -251,11 +87,17 @@ export default function RadiologyViewer({ slide, onError }) {
   const [segJob, setSegJob] = useState(null);
   const neuroReq = useRef(0);
   const thresholdReq = useRef(0);
+  const neuroAbort = useRef(null);
   const sharedThreshold = useMemo(() => (
     huVisible && appliedThreshold
-      ? { low: appliedThreshold.low, high: appliedThreshold.high, color: appliedThreshold.color, opacity: huOpacity, isolate: isolateRange }
+      ? { low: appliedThreshold.low, high: appliedThreshold.high, displayCenter: appliedThreshold.displayCenter, displayWidth: appliedThreshold.displayWidth, opacity: huOpacity }
       : null
   ), [huVisible, appliedThreshold, huOpacity, isolateRange]);
+
+  useEffect(() => () => { neuroAbort.current?.abort(); }, []);
+  useEffect(() => {
+    setInspectorTab(activePanel === 'ai' ? 'ai' : 'findings');
+  }, [activePanel]);
 
   function commitSharedThreshold(next) {
     if (!next) {
@@ -333,6 +175,14 @@ export default function RadiologyViewer({ slide, onError }) {
       params.set('center', String(wlCenter));
       params.set('width', String(wlWidth));
     }
+    if (appliedThreshold && huVisible) {
+      params.set('min_value', String(appliedThreshold.low));
+      params.set('max_value', String(appliedThreshold.high));
+      if (appliedThreshold.displayCenter != null && appliedThreshold.displayWidth > 0) {
+        params.set('display_center', String(appliedThreshold.displayCenter));
+        params.set('display_width', String(appliedThreshold.displayWidth));
+      }
+    }
     setFrameError('');
     apiFetch(`${API_BASE_URL}/api/slides/${slide.id}/radiology/frame?${params}`, { signal: controller.signal })
       .then(async (response) => {
@@ -346,7 +196,7 @@ export default function RadiologyViewer({ slide, onError }) {
       })
       .catch((error) => { if (error.name !== 'AbortError') { setFrameError(error.message); onError?.(error.message); } });
     return () => controller.abort();
-  }, [meta, index, plane, wlCenter, wlWidth, slide.id, onError, viewMode]);
+  }, [meta, index, plane, wlCenter, wlWidth, slide.id, onError, viewMode, appliedThreshold, huVisible]);
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   useEffect(() => () => { if (huMask) URL.revokeObjectURL(huMask); }, [huMask]);
@@ -356,7 +206,12 @@ export default function RadiologyViewer({ slide, onError }) {
     setHuError('');
     setAppliedThreshold(null);
   }, [slide.id]);
-  useEffect(() => { setNatural({ w: 0, h: 0 }); setFitSize({ w: 0, h: 0 }); }, [url]);
+  useEffect(() => {
+    setNatural({ w: 0, h: 0 });
+    setFitSize({ w: 0, h: 0 });
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+  }, [slide.id, plane]);
   useEffect(() => () => { if (wlTimer.current) window.clearTimeout(wlTimer.current); }, []);
 
   useEffect(() => {
@@ -584,8 +439,15 @@ export default function RadiologyViewer({ slide, onError }) {
       setHuError('Maximum must be greater than or equal to the minimum.');
       return;
     }
+    const manual = thresholdWindowMode === 'manual';
+    const displayCenter = manual ? Number(thresholdCenter) : null;
+    const displayWidth = manual ? Number(thresholdWidth) : null;
+    if (manual && (!Number.isFinite(displayCenter) || !Number.isFinite(displayWidth) || displayWidth <= 0)) {
+      setHuError('Enter a threshold display center and a width greater than 0, or use Auto.');
+      return;
+    }
     setHuVisible(true);
-    setAppliedThreshold({ low, high, color: huColor });
+    setAppliedThreshold({ low, high, displayCenter, displayWidth });
   }
 
   function clearThreshold() {
@@ -596,33 +458,12 @@ export default function RadiologyViewer({ slide, onError }) {
     setHuError('');
   }
 
-  // Keep the applied threshold on the current slice when scrolling / changing plane.
+  // Grayscale threshold is rendered in the slice itself. Do not paint a color mask.
   useEffect(() => {
-    if (!meta || viewMode !== '2d' || !appliedThreshold) return undefined;
-    const { low, high, color } = appliedThreshold;
-    const controller = new AbortController();
-    const requestId = ++thresholdReq.current;
-    const slice = Math.min(index, (meta.plane_counts?.[plane] || meta.instance_count || 1) - 1);
-    fetchThresholdMask(slice, plane, low, high, color, controller.signal)
-      .then((result) => {
-        if (requestId !== thresholdReq.current) {
-          URL.revokeObjectURL(result.url);
-          return;
-        }
-        setHuMask((current) => { if (current) URL.revokeObjectURL(current); return result.url; });
-        setHuStats(result.stats);
-        setHuError(result.stats.matching === 0
-          ? `No voxels matched ${low}–${high} ${result.stats.unit} on this slice.`
-          : '');
-      })
-      .catch((error) => {
-        if (error.name === 'AbortError' || requestId !== thresholdReq.current) return;
-        setHuMask((current) => { if (current) URL.revokeObjectURL(current); return ''; });
-        setHuStats(null);
-        setHuError(error.message);
-      });
-    return () => controller.abort();
-  }, [meta, viewMode, appliedThreshold, index, plane, slide.id]);
+    setHuMask((current) => { if (current) URL.revokeObjectURL(current); return ''; });
+    setHuStats(null);
+    return undefined;
+  }, [appliedThreshold, huVisible]);
 
   useEffect(() => {
     const changed = () => setFullscreen(document.fullscreenElement === shellRef.current);
@@ -654,13 +495,13 @@ export default function RadiologyViewer({ slide, onError }) {
 
   return (
     <div className={`radiology-workstation${fullscreen ? ' is-fullscreen' : ''}`} ref={shellRef}>
-      <div className="radiology-toolbar" role="toolbar" aria-label="Imaging viewer">
-        <div className="radiology-toolbar__group">
-          <button type="button" className={`btn-control-secondary${viewMode === '2d' ? ' is-active' : ''}`} onClick={() => { if (plane === '3d') setPlane('axial'); setViewMode('2d'); }}><Scan size={14} /> 2D</button>
-          <button type="button" className={`btn-control-secondary${viewMode === '3d' ? ' is-active' : ''}`} disabled={!meta?.volume_supported} title={meta?.volume_supported ? 'Full-screen volume rendering' : 'A 3D view needs a NIfTI volume or a DICOM series of at least 8 images'} onClick={() => setViewMode('3d')}><Box size={14} /> 3D</button>
+      <div className="radiology-toolbar advanced-viewer-toolbar" role="toolbar" aria-label="Imaging viewer">
+        <div className="radiology-toolbar__group toolbar-group">
+          <button type="button" className={`btn-toolbar${viewMode === '2d' ? ' btn-toolbar--active' : ''}`} onClick={() => { if (plane === '3d') setPlane('axial'); setViewMode('2d'); }}><Scan size={14} /> 2D</button>
+          <button type="button" className={`btn-toolbar${viewMode === '3d' ? ' btn-toolbar--active' : ''}`} disabled={!meta?.volume_supported} title={meta?.volume_supported ? 'Full-screen volume rendering' : 'A 3D view needs a NIfTI volume or a DICOM series of at least 8 images'} onClick={() => setViewMode('3d')}><Box size={14} /> 3D</button>
           <button
             type="button"
-            className={`btn-control-secondary${viewMode === 'mpr' ? ' is-active' : ''}`}
+            className={`btn-toolbar${viewMode === 'mpr' ? ' btn-toolbar--active' : ''}`}
             disabled={!mprSupported}
             title={mprSupported ? 'Linked axial, coronal, and sagittal planes' : 'MPR needs a NIfTI volume'}
             onClick={enterMpr}
@@ -669,28 +510,28 @@ export default function RadiologyViewer({ slide, onError }) {
           </button>
         </div>
         {(viewMode === '2d' || viewMode === 'mpr') && (
-          <div className="radiology-toolbar__group">
+          <div className="radiology-toolbar__group toolbar-group">
             {viewMode === '2d' && (
               <>
-                <button type="button" className="btn-control-secondary" title="Zoom in" onClick={() => { setTool('zoom'); zoomBy(1.25); }}><ZoomIn size={14} /></button>
-                <button type="button" className="btn-control-secondary" title="Zoom out" onClick={() => { setTool('zoom'); zoomBy(0.8); }}><ZoomOut size={14} /></button>
-                <button type="button" className={`btn-control-secondary${tool === 'pan' ? ' is-active' : ''}`} title="Pan" onClick={() => setTool('pan')}><Hand size={14} /></button>
-                <button type="button" className="btn-control-secondary" title="Fit" onClick={resetView}>Fit</button>
+                <button type="button" className="btn-toolbar" title="Zoom in" onClick={() => { setTool('zoom'); zoomBy(1.25); }}><ZoomIn size={14} /></button>
+                <button type="button" className="btn-toolbar" title="Zoom out" onClick={() => { setTool('zoom'); zoomBy(0.8); }}><ZoomOut size={14} /></button>
+                <button type="button" className={`btn-toolbar${tool === 'pan' ? ' btn-toolbar--active' : ''}`} title="Pan" onClick={() => setTool('pan')}><Hand size={14} /></button>
+                <button type="button" className="btn-toolbar" title="Fit" onClick={resetView}>Fit</button>
               </>
             )}
             <button
               type="button"
-              className={`btn-control-secondary${tool === 'wl' ? ' is-active' : ''}`}
+              className={`btn-toolbar${tool === 'wl' ? ' btn-toolbar--active' : ''}`}
               title="Window/Level: select, then drag on the image — horizontal width, vertical level"
               onClick={() => setTool('wl')}
             >
               <SunMedium size={14} /> W/L
             </button>
-            <button type="button" className="btn-control-secondary" title="Reset view and window" onClick={() => { resetView(); applyPreset(''); }}><RotateCcw size={14} /></button>
+            <button type="button" className="btn-toolbar" title="Reset view and window" onClick={() => { resetView(); applyPreset(''); }}><RotateCcw size={14} /></button>
             {(viewMode === '2d' ? count > 1 : Boolean(meta?.plane_counts || (meta?.instance_count || 0) > 1)) && (
               <button
                 type="button"
-                className={`btn-control-secondary${tool === 'stack' ? ' is-active' : ''}`}
+                className={`btn-toolbar${tool === 'stack' ? ' btn-toolbar--active' : ''}`}
                 title="Scroll slices with the mouse wheel over the image"
                 onClick={() => setTool('stack')}
               >
@@ -698,9 +539,9 @@ export default function RadiologyViewer({ slide, onError }) {
               </button>
             )}
             {viewMode === '2d' && isVolume && (
-              <div className="radiology-toolbar__group" role="group" aria-label="Plane">
+              <div className="radiology-toolbar__group toolbar-group" role="group" aria-label="Plane">
                 {['axial', 'coronal', 'sagittal'].map((item) => (
-                  <button type="button" key={item} className={`btn-control-secondary${plane === item ? ' is-active' : ''}`} onClick={() => selectPlane(item)}>
+                  <button type="button" key={item} className={`btn-toolbar${plane === item ? ' btn-toolbar--active' : ''}`} onClick={() => selectPlane(item)}>
                     {item.charAt(0).toUpperCase() + item.slice(1)}
                   </button>
                 ))}
@@ -708,21 +549,20 @@ export default function RadiologyViewer({ slide, onError }) {
             )}
           </div>
         )}
-        <div className="radiology-toolbar__group radiology-toolbar__group--end">
-          <button type="button" className="btn-control-secondary" disabled title="Distance and angle tools stay with the pathology annotation workflow. This viewer does not calculate millimeters.">Measure</button>
-          <button type="button" className="btn-control-secondary" title="Fullscreen" onClick={toggleFullscreen}><Maximize2 size={14} /></button>
-          <button type="button" className={`btn-control-secondary${panelOpen ? ' is-active' : ''}`} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide panel' : 'Show panel'}</button>
+        <div className="radiology-toolbar__group toolbar-group toolbar-group--right radiology-toolbar__group--end">
+          <button type="button" className="btn-toolbar" disabled title="Distance and angle tools stay with the pathology annotation workflow. This viewer does not calculate millimeters.">Measure</button>
+          <button type="button" className="btn-toolbar" title="Fullscreen" onClick={toggleFullscreen}><Maximize2 size={14} /></button>
+          <button type="button" className={`btn-toolbar${panelOpen ? ' btn-toolbar--active' : ''}`} onClick={() => setPanelOpen((value) => !value)}>{panelOpen ? 'Hide panel' : 'Show panel'}</button>
         </div>
       </div>
 
-      <div className={`radiology-workstation__body${panelOpen ? '' : ' is-panel-closed'}${viewMode === '3d' ? ' is-rail-hidden' : ''}`}>
+      <div className={`radiology-workstation__body${panelOpen ? '' : ' is-panel-closed'}`}>
         {viewMode === '3d' ? (
           <MedicalVolume3DViewer
             slideId={slide.id}
             hu={huSupported}
             externalThreshold={sharedThreshold}
             onCommitThreshold={commitSharedThreshold}
-            dockControls={panelOpen ? volumeControlsHost : null}
             segmentation={segJob?.job?.status === 'completed' && segJob.visible ? { jobId: segJob.job.job_id, rois: segJob.rois, opacity: segJob.opacity, visible: true } : null}
           />
         ) : viewMode === 'mpr' ? (
@@ -771,7 +611,7 @@ export default function RadiologyViewer({ slide, onError }) {
                     if (w && h) setNatural({ w, h });
                   }}
                 />
-                {huVisible && huMask && <img className="radiology-stage__overlay" src={huMask} alt="" style={{ opacity: huOpacity / 100 }} />}
+                {huMask && <img className="radiology-stage__overlay" src={huMask} alt="" style={{ opacity: huOpacity / 100 }} />}
                 {segOverlay && <img className="neuromri-cam" src={segOverlay.src} alt="" style={{ opacity: (segOverlay.opacity ?? 55) / 100 }} />}
               </div>
             )}
@@ -803,287 +643,302 @@ export default function RadiologyViewer({ slide, onError }) {
           </div>
         )}
 
-        {viewMode !== '3d' && (
-          <aside className="radiology-tool-rail" aria-label="Viewer tools">
-            <button type="button" className={`btn-control-secondary${viewMode === '2d' ? ' is-active' : ''}`} title="2D" onClick={() => { if (plane === '3d') setPlane('axial'); setViewMode('2d'); }}><Scan size={15} /></button>
-            <button type="button" className={`btn-control-secondary${viewMode === 'mpr' ? ' is-active' : ''}`} title={mprSupported ? 'MPR' : 'MPR needs a NIfTI volume'} disabled={!mprSupported} onClick={enterMpr}><Columns2 size={15} /></button>
-            <button type="button" className={`btn-control-secondary${viewMode === '3d' ? ' is-active' : ''}`} title="3D" disabled={!meta?.volume_supported} onClick={() => setViewMode('3d')}><Box size={15} /></button>
-            <button type="button" className={`btn-control-secondary${tool === 'zoom' ? ' is-active' : ''}`} title="Zoom" onClick={() => setTool('zoom')}><ZoomIn size={15} /></button>
-            <button type="button" className={`btn-control-secondary${tool === 'pan' ? ' is-active' : ''}`} title="Pan" onClick={() => setTool('pan')}><Hand size={15} /></button>
-            <button type="button" className={`btn-control-secondary${tool === 'wl' ? ' is-active' : ''}`} title="Window / Level" onClick={() => setTool('wl')}><SunMedium size={15} /></button>
-            <button type="button" className={`btn-control-secondary${tool === 'stack' ? ' is-active' : ''}`} title="Scroll slices" onClick={() => setTool('stack')} disabled={!(viewMode === '2d' ? count > 1 : Boolean(meta?.plane_counts))}><RotateCcw size={15} /></button>
-            <div className="radiology-tool-rail__spacer" />
-            <button type="button" className="btn-control-secondary" title="Fit / reset" onClick={() => { resetView(); applyPreset(''); }}><Maximize2 size={15} /></button>
-          </aside>
-        )}
-
         {panelOpen && (
-          <aside className="imaging-panel annotation-panel" aria-label="Imaging controls">
-            <NeuroMriPanel
-              slide={slide}
-              meta={meta}
-              viewMode={viewMode}
-              plane={plane}
-              index={index}
-              mprCursor={mprCursor}
-              result={neuro}
-              busy={neuroBusy}
-              error={neuroError}
-              onVerified={(body) => setMeta((current) => ({ ...current, modality: body.modality, calibration: body.calibration }))}
-              onSegOverlay={setSegOverlay}
-              onSegState={setSegJob}
-              onRun={async (selection) => {
-                const requestId = neuroReq.current + 1;
-                neuroReq.current = requestId;
-                setNeuroBusy(true);
-                setNeuroError('');
-                try {
-                  const response = await apiFetch(`${API_BASE_URL}/api/ai/neuromri/predict`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(selection),
-                  });
-                  const body = await response.json().catch(() => ({}));
-                  if (neuroReq.current !== requestId) return;
-                  if (!response.ok) throw new Error(body.detail || 'NeuroMRI could not classify this slice');
-                  setNeuro({ ...body, stale: false, selection });
-                } catch (err) {
-                  if (neuroReq.current !== requestId) return;
-                  setNeuroError(err.message || 'NeuroMRI could not classify this slice');
-                } finally {
-                  if (neuroReq.current === requestId) setNeuroBusy(false);
-                }
-              }}
+          <aside className={`annotation-panel annotation-panel--${inspectorTab}`} aria-label="Imaging controls">
+            <Tabs
+              className="findings-tabs"
+              ariaLabel="Viewer findings"
+              value={inspectorTab}
+              onChange={setInspectorTab}
+              items={[{ value: 'findings', label: 'Findings' }, { value: 'ai', label: 'AI insights' }]}
             />
-            {viewMode === '3d' && <div ref={setVolumeControlsHost} className="radiology-3d-controls-dock" />}
-            {viewMode !== '3d' && (<>
-            <div className="imaging-panel__section">
-              <h3>Display</h3>
-              <p className="imaging-dims">{dimensionsLabel}</p>
-              <p className="imaging-note">
-                {viewMode === 'mpr'
-                  ? 'VolView-style layout · axial / coronal / sagittal / 3D · click crosshairs · wheel scrolls a plane'
-                  : (isVolume ? `${plane.charAt(0).toUpperCase() + plane.slice(1)} plane` : 'Rendered frame')}
-                {meta?.modality ? ` · ${meta.modality}` : ''}
-              </p>
-              <label>Window preset
-                <select value={preset} onChange={(event) => applyPreset(event.target.value)}>
-                  <option value="">Auto / Custom</option>
-                  {Object.keys(PRESETS.CT).map((name) => <option key={name} value={name}>{name}</option>)}
-                </select>
-              </label>
-              <div className="imaging-pair">
-                <label>Level (center)
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={wlCenterInput}
-                    placeholder="Auto"
-                    onChange={(event) => setWlCenterInput(event.target.value)}
-                    onBlur={() => {
-                      const center = Number(wlCenterInput);
-                      const width = Number(wlWidthInput || wlWidth || (isCt ? 400 : 1000));
-                      if (wlCenterInput.trim() === '') applyPreset('');
-                      else commitWl(center, width);
-                    }}
-                  />
-                </label>
-                <label>Window (width)
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={wlWidthInput}
-                    placeholder="Auto"
-                    onChange={(event) => setWlWidthInput(event.target.value)}
-                    onBlur={() => {
-                      const width = Number(wlWidthInput);
-                      const center = Number(wlCenterInput || wlCenter || (isCt ? 40 : 0));
-                      if (wlWidthInput.trim() === '') applyPreset('');
-                      else commitWl(center, width);
-                    }}
-                  />
-                </label>
-              </div>
-              <p className="imaging-note">
-                {viewMode === 'mpr'
-                  ? 'MPR: wheel over a plane to scroll slices. Select W/L then drag on a plane to change window/level. Side-panel presets also apply.'
-                  : viewMode === '3d'
-                    ? 'Window and level apply to the 2D and MPR slices. Volume opacity and rendering preset stay on the 3D display controls.'
-                    : '2D: select W/L then drag on the image (↔ width, ↕ level). Wheel scrolls slices (Ctrl+wheel zooms).'}
-              </p>
-            </div>
 
-            <div className="imaging-panel__section">
-                <h3>Threshold</h3>
-                <form className="imaging-stack" onSubmit={applyHu}>
-                  <label className="imaging-check">
-                    <input type="checkbox" checked={huVisible} onChange={(event) => setHuVisible(event.target.checked)} />
-                    Show overlay
+            {inspectorTab === 'findings' && (
+              <>
+                <section className="selected-findings">
+                  <div>
+                    <strong>Display</strong>
+                  </div>
+                  <p className="imaging-dims">{dimensionsLabel}</p>
+                  <p className="imaging-note">
+                    {viewMode === 'mpr'
+                      ? 'VolView-style layout · axial / coronal / sagittal / 3D · click crosshairs · wheel scrolls a plane'
+                      : (isVolume ? `${plane.charAt(0).toUpperCase() + plane.slice(1)} plane` : 'Rendered frame')}
+                    {meta?.modality ? ` · ${meta.modality}` : ''}
+                  </p>
+                  <label>Window preset
+                    <select value={preset} onChange={(event) => applyPreset(event.target.value)}>
+                      <option value="">Auto / Custom</option>
+                      {Object.keys(PRESETS.CT).map((name) => <option key={name} value={name}>{name}</option>)}
+                    </select>
                   </label>
-                  {huSupported ? (
-                    <>
-                      <label>Material / tissue
-                        <select
-                          value={huTissueId || 'custom'}
-                          onChange={(event) => {
-                            const id = event.target.value;
-                            if (id === 'custom') {
-                              setHuTissueId('');
-                              return;
-                            }
-                            const tissue = findHuTissuePreset(id);
-                            if (!tissue) return;
-                            setHuTissueId(id);
-                            setHuMin(String(tissue.min));
-                            setHuMax(String(tissue.max));
-                          }}
-                        >
-                          <option value="custom">Custom</option>
-                          {HU_TISSUE_PRESETS.map((tissue) => (
-                            <option key={tissue.id} value={tissue.id}>
-                              {tissue.label} ({tissue.rangeLabel} HU)
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="hu-tissue-ref" role="table" aria-label="Standard HU ranges">
-                        <div className="hu-tissue-ref__head" role="row">
-                          <span role="columnheader">Material / tissue</span>
-                          <span role="columnheader">HU range</span>
-                        </div>
-                        {HU_TISSUE_PRESETS.map((tissue) => (
-                          <button
-                            key={tissue.id}
-                            type="button"
-                            role="row"
-                            className={`hu-tissue-ref__row${huTissueId === tissue.id ? ' is-active' : ''}`}
-                            onClick={() => {
-                              setHuTissueId(tissue.id);
+                  <div className="imaging-pair">
+                    <label>Level (center)
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={wlCenterInput}
+                        placeholder="Auto"
+                        onChange={(event) => setWlCenterInput(event.target.value)}
+                        onBlur={() => {
+                          const center = Number(wlCenterInput);
+                          const width = Number(wlWidthInput || wlWidth || (isCt ? 400 : 1000));
+                          if (wlCenterInput.trim() === '') applyPreset('');
+                          else commitWl(center, width);
+                        }}
+                      />
+                    </label>
+                    <label>Window (width)
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={wlWidthInput}
+                        placeholder="Auto"
+                        onChange={(event) => setWlWidthInput(event.target.value)}
+                        onBlur={() => {
+                          const width = Number(wlWidthInput);
+                          const center = Number(wlCenterInput || wlCenter || (isCt ? 40 : 0));
+                          if (wlWidthInput.trim() === '') applyPreset('');
+                          else commitWl(center, width);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <p className="imaging-note">
+                    {viewMode === 'mpr'
+                      ? 'MPR: wheel over a plane to scroll slices. Select W/L then drag on a plane to change window/level. Side-panel presets also apply.'
+                      : viewMode === '3d'
+                        ? 'Window and level apply to the 2D and MPR slices. Volume opacity and rendering preset stay on the 3D display controls.'
+                        : '2D: select W/L then drag on the image (↔ width, ↕ level). Wheel scrolls slices (Ctrl+wheel zooms).'}
+                  </p>
+                </section>
+
+                <section className="imaging-panel__section">
+                  <div className="annotation-panel-heading">
+                    <div>
+                      <h3>{huSupported ? 'HU thresholding' : 'Intensity thresholding'}</h3>
+                      <span>Threshold only — grayscale</span>
+                    </div>
+                  </div>
+                  <form className="imaging-stack" onSubmit={applyHu}>
+                    <label className="imaging-check">
+                      <input type="checkbox" checked={huVisible && Boolean(appliedThreshold)} onChange={(event) => setHuVisible(event.target.checked)} />
+                      {huSupported ? 'Enable HU thresholding' : 'Enable intensity thresholding'}
+                    </label>
+                    <p className="imaging-note">
+                      {huSupported
+                        ? 'Values inside the range keep their CT grayscale. Values outside the range are hidden. Window and level still control brightness.'
+                        : 'MRI values are native signal, not Hounsfield units. Values inside the range stay visible in grayscale.'}
+                    </p>
+                    {huSupported ? (
+                      <>
+                        <label>Material / tissue
+                          <select
+                            value={huTissueId || 'custom'}
+                            onChange={(event) => {
+                              const id = event.target.value;
+                              if (id === 'custom') {
+                                setHuTissueId('');
+                                return;
+                              }
+                              const tissue = findHuTissuePreset(id);
+                              if (!tissue) return;
+                              setHuTissueId(id);
                               setHuMin(String(tissue.min));
                               setHuMax(String(tissue.max));
                             }}
                           >
-                            <span role="cell">{tissue.label}</span>
-                            <span role="cell">{tissue.rangeLabel}</span>
-                          </button>
-                        ))}
-                      </div>
-                      {selectedTissue && (
-                        <p className="imaging-note">{selectedTissue.use}</p>
-                      )}
-                    </>
-                  ) : (
-                    <label>Preset
-                      <select
-                        defaultValue="Custom"
-                        onChange={(event) => {
-                          const kind = INTENSITY_PRESETS[event.target.value];
-                          const stats = huStats;
-                          const vmin = Number(stats?.valueMin);
-                          const vmax = Number(stats?.valueMax);
-                          if (!kind || !Number.isFinite(vmin) || !Number.isFinite(vmax) || vmax <= vmin) return;
-                          const span = vmax - vmin;
-                          if (kind === 'lower') {
-                            setHuMin(String(Math.round(vmin)));
-                            setHuMax(String(Math.round(vmin + span / 3)));
-                          } else if (kind === 'upper') {
-                            setHuMin(String(Math.round(vmax - span / 3)));
-                            setHuMax(String(Math.round(vmax)));
-                          } else {
-                            setHuMin(String(Math.round(vmin + span / 3)));
-                            setHuMax(String(Math.round(vmax - span / 3)));
-                          }
-                        }}
-                      >
-                        <option value="Custom">Custom</option>
-                        {Object.keys(INTENSITY_PRESETS).map((name) => (
-                          <option key={name} value={name}>{name}</option>
-                        ))}
+                            <option value="custom">Custom</option>
+                            {HU_TISSUE_PRESETS.map((tissue) => (
+                              <option key={tissue.id} value={tissue.id}>
+                                {tissue.label} ({tissue.rangeLabel} HU)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <div className="hu-tissue-ref" role="table" aria-label="Standard HU ranges">
+                          <div className="hu-tissue-ref__head" role="row">
+                            <span role="columnheader">Material / tissue</span>
+                            <span role="columnheader">HU range</span>
+                          </div>
+                          {HU_TISSUE_PRESETS.map((tissue) => (
+                            <button
+                              key={tissue.id}
+                              type="button"
+                              role="row"
+                              className={`hu-tissue-ref__row${huTissueId === tissue.id ? ' is-active' : ''}`}
+                              onClick={() => {
+                                setHuTissueId(tissue.id);
+                                setHuMin(String(tissue.min));
+                                setHuMax(String(tissue.max));
+                              }}
+                            >
+                              <span role="cell">{tissue.label}</span>
+                              <span role="cell">{tissue.rangeLabel}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {selectedTissue && (
+                          <p className="imaging-note">{selectedTissue.use}</p>
+                        )}
+                      </>
+                    ) : (
+                      <label>Preset
+                        <select
+                          defaultValue="Custom"
+                          onChange={(event) => {
+                            const kind = INTENSITY_PRESETS[event.target.value];
+                            const stats = huStats;
+                            const vmin = Number(stats?.valueMin);
+                            const vmax = Number(stats?.valueMax);
+                            if (!kind || !Number.isFinite(vmin) || !Number.isFinite(vmax) || vmax <= vmin) return;
+                            const span = vmax - vmin;
+                            if (kind === 'lower') {
+                              setHuMin(String(Math.round(vmin)));
+                              setHuMax(String(Math.round(vmin + span / 3)));
+                            } else if (kind === 'upper') {
+                              setHuMin(String(Math.round(vmax - span / 3)));
+                              setHuMax(String(Math.round(vmax)));
+                            } else {
+                              setHuMin(String(Math.round(vmin + span / 3)));
+                              setHuMax(String(Math.round(vmax - span / 3)));
+                            }
+                          }}
+                        >
+                          <option value="Custom">Custom</option>
+                          {Object.keys(INTENSITY_PRESETS).map((name) => (
+                            <option key={name} value={name}>{name}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <div className="imaging-pair">
+                      <label>Minimum {unitLabel}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={huMin}
+                          onChange={(event) => {
+                            setHuTissueId('');
+                            setHuMin(event.target.value);
+                          }}
+                        />
+                      </label>
+                      <label>Maximum {unitLabel}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={huMax}
+                          onChange={(event) => {
+                            setHuTissueId('');
+                            setHuMax(event.target.value);
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <label>Threshold display
+                      <select value={thresholdWindowMode} onChange={(event) => setThresholdWindowMode(event.target.value)}>
+                        <option value="auto">Auto — fit the selected range</option>
+                        <option value="manual">Manual center and width</option>
                       </select>
                     </label>
-                  )}
-                  <div className="imaging-pair">
-                    <label>Minimum {unitLabel}
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={huMin}
-                        onChange={(event) => {
-                          setHuTissueId('');
-                          setHuMin(event.target.value);
-                        }}
-                      />
-                    </label>
-                    <label>Maximum {unitLabel}
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={huMax}
-                        onChange={(event) => {
-                          setHuTissueId('');
-                          setHuMax(event.target.value);
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <label>Color
-                    <select
-                      value={huColor}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        setHuColor(next);
-                        setAppliedThreshold((current) => (current ? { ...current, color: next } : current));
+                    {thresholdWindowMode === 'manual' && (
+                      <div className="imaging-pair">
+                        <label>Display center
+                          <input type="text" inputMode="decimal" value={thresholdCenter} onChange={(event) => setThresholdCenter(event.target.value)} />
+                        </label>
+                        <label>Display width
+                          <input type="text" inputMode="decimal" value={thresholdWidth} onChange={(event) => setThresholdWidth(event.target.value)} />
+                        </label>
+                      </div>
+                    )}
+                    <div className="imaging-actions">
+                      <button type="submit" className="btn-control-secondary">Apply</button>
+                      <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Reset</button>
+                    </div>
+                    {huError && <p className="imaging-note imaging-note--error">{huError}</p>}
+                    {appliedThreshold && huVisible && (
+                      <p className="imaging-note">
+                        Showing {appliedThreshold.low} to {appliedThreshold.high} {unitLabel}. Reset returns the full image. This is not a tissue segmentation.
+                      </p>
+                    )}
+                  </form>
+                </section>
+
+                {(viewMode === 'mpr' || viewMode === '3d') && (
+                  <section className="imaging-panel__section">
+                    <div className="annotation-panel-heading">
+                      <div>
+                        <h3>Linked cursor</h3>
+                      </div>
+                    </div>
+                    <p className="imaging-note">
+                      Axial {(viewMode === '3d' && plane === 'axial' ? index : mprCursor.axial) + 1}/{meta?.plane_counts?.axial || meta?.instance_count || 1}
+                      {' · '}Coronal {(viewMode === '3d' && plane === 'coronal' ? index : mprCursor.coronal) + 1}/{meta?.plane_counts?.coronal || 1}
+                      {' · '}Sagittal {(viewMode === '3d' && plane === 'sagittal' ? index : mprCursor.sagittal) + 1}/{meta?.plane_counts?.sagittal || 1}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn-control-secondary"
+                      onClick={() => {
+                        const counts = meta?.plane_counts || {
+                          axial: meta?.instance_count || 1,
+                          coronal: 1,
+                          sagittal: 1,
+                        };
+                        const centered = midCursor(counts);
+                        setMprCursor(centered);
+                        if (viewMode === '3d') setIndex(centered[plane] || centered.axial || 0);
                       }}
                     >
-                      <option value="red">Red</option>
-                      <option value="green">Green</option>
-                      <option value="blue">Blue</option>
-                      <option value="yellow">Yellow</option>
-                    </select>
-                  </label>
-                  <label>Overlay opacity {huOpacity}%
-                    <input type="range" min="0" max="100" value={huOpacity} onChange={(event) => setHuOpacity(Number(event.target.value))} />
-                  </label>
-                  <div className="imaging-actions">
-                    <button type="submit" className="btn-control-secondary">Apply</button>
-                    <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Clear</button>
-                  </div>
-                  {huError && <p className="imaging-note imaging-note--error">{huError}</p>}
-                  {huStats && (
-                    <p className="imaging-note">
-                      {huStats.matching} matching pixels ({huStats.percentage}% of {huStats.eligible}). {huStats.unit || unitLabel} range, not a diagnosis.
-                      {Number(huStats.percentage) >= 80 ? ' This interval covers most of the slice. Narrow the minimum and maximum to highlight one tissue.' : ''}
-                    </p>
-                  )}
-                </form>
-            </div>
-            </>)}
+                      Center all planes
+                    </button>
+                  </section>
+                )}
+              </>
+            )}
 
-            {(viewMode === 'mpr' || viewMode === '3d') && (
-              <div className="imaging-panel__section">
-                <h3>Linked cursor</h3>
-                <p className="imaging-note">
-                  Axial {(viewMode === '3d' && plane === 'axial' ? index : mprCursor.axial) + 1}/{meta?.plane_counts?.axial || meta?.instance_count || 1}
-                  {' · '}Coronal {(viewMode === '3d' && plane === 'coronal' ? index : mprCursor.coronal) + 1}/{meta?.plane_counts?.coronal || 1}
-                  {' · '}Sagittal {(viewMode === '3d' && plane === 'sagittal' ? index : mprCursor.sagittal) + 1}/{meta?.plane_counts?.sagittal || 1}
-                </p>
-                <button
-                  type="button"
-                  className="btn-control-secondary"
-                  onClick={() => {
-                    const counts = meta?.plane_counts || {
-                      axial: meta?.instance_count || 1,
-                      coronal: 1,
-                      sagittal: 1,
-                    };
-                    const centered = midCursor(counts);
-                    setMprCursor(centered);
-                    if (viewMode === '3d') setIndex(centered[plane] || centered.axial || 0);
-                  }}
-                >
-                  Center all planes
-                </button>
-              </div>
+            {inspectorTab === 'ai' && (
+              <RadiologyAiPanel
+                slide={slide}
+                meta={meta}
+                viewMode={viewMode}
+                plane={plane}
+                index={index}
+                mprCursor={mprCursor}
+                result={neuro}
+                busy={neuroBusy}
+                error={neuroError}
+                onVerified={(body) => setMeta((current) => ({ ...current, modality: body.modality, calibration: body.calibration }))}
+                onSegOverlay={setSegOverlay}
+                onSegState={setSegJob}
+                onRun={async (selection) => {
+                  const requestId = neuroReq.current + 1;
+                  neuroReq.current = requestId;
+                  neuroAbort.current?.abort();
+                  const controller = new AbortController();
+                  neuroAbort.current = controller;
+                  setNeuroBusy(true);
+                  setNeuroError('');
+                  try {
+                    const response = await apiFetch(`${API_BASE_URL}/api/ai/neuromri/predict`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(selection),
+                      signal: controller.signal,
+                    });
+                    const body = await response.json().catch(() => ({}));
+                    if (neuroReq.current !== requestId || controller.signal.aborted) return;
+                    if (!response.ok) throw new Error(body.detail || 'NeuroMRI could not classify this slice');
+                    setNeuro({ ...body, stale: false, selection });
+                  } catch (err) {
+                    if (err.name === 'AbortError' || neuroReq.current !== requestId) return;
+                    setNeuroError(err.message || 'NeuroMRI could not classify this slice');
+                  } finally {
+                    if (neuroReq.current === requestId && !controller.signal.aborted) setNeuroBusy(false);
+                  }
+                }}
+              />
             )}
           </aside>
         )}
