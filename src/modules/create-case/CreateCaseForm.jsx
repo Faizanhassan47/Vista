@@ -102,7 +102,8 @@ export default function CreateCaseForm({
                 ))}
               </select>
             </label>
-<<<<<<< HEAD
+            <label className="create-case-page__row"><span>Image / Slide Name</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="Image / Slide Name" /></label>
+            <label className="create-case-page__row"><span>{detailLabel}</span><input name="specimen_description" placeholder="Optional specimen details" aria-label={detailLabel} /></label>
             <div className="create-case-page__row">
               <span>Created by</span>
               <output>{createdBy}</output>
@@ -111,11 +112,6 @@ export default function CreateCaseForm({
               <span>Created at</span>
               <time dateTime={new Date().toISOString()}>{deviceNow}</time>
             </div>
-=======
-          
-            <label className="create-case-page__row"><span>Image / Slide Name</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="Image / Slide Name" /></label>
-            <label className="create-case-page__row"><span>{detailLabel}</span><input name="specimen_description" placeholder="Optional specimen details" aria-label={detailLabel} /></label>
->>>>>>> 77694e9ac7373a189820ce95bdfe17d68d25d448
           </div>
           <div className="create-case-page__actions">
             <Link className="create-case-page__cancel" to="/case-library">Cancel</Link>

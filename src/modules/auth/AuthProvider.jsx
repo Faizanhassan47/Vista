@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { API_BASE_URL } from '../../config';
-import { apiFetch } from '../../api';
+import { authApi } from '../../api';
 import { AuthContext } from './AuthContext';
 
 function clearClientAuthCookies() {
@@ -18,7 +17,7 @@ export const AuthProvider = ({ children }) => {
 
   const checkAuth = async () => {
     try {
-      const res = await apiFetch(`${API_BASE_URL}/api/auth/me`);
+      const res = await authApi.meRaw();
       if (res.ok) {
         const data = await res.json();
         setUser(data);
@@ -39,9 +38,8 @@ export const AuthProvider = ({ children }) => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 12000);
 
-    // On reload, revalidate the session. /auth/me rotates access + CSRF cookies.
     setSessionExpired(false);
-    apiFetch(`${API_BASE_URL}/api/auth/me`, { signal: controller.signal })
+    authApi.meRaw(controller.signal)
       .then(async (res) => {
         if (!mounted) return;
         if (res.ok) {
@@ -60,7 +58,6 @@ export const AuthProvider = ({ children }) => {
       });
 
     const clearUser = (event) => {
-      // Ignore the expected unauthenticated /me probe during boot or right after login.
       const url = event?.detail?.url || '';
       if (url.includes('/api/auth/me') && !userRef.current) return;
       if (userRef.current) {
@@ -84,10 +81,7 @@ export const AuthProvider = ({ children }) => {
     formData.append('username', username);
     formData.append('password', password);
 
-    const res = await apiFetch(`${API_BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      body: formData,
-    });
+    const res = await authApi.login(formData);
 
     if (res.ok) {
       setSessionExpired(false);
@@ -101,7 +95,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
-      await apiFetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
+      await authApi.logout();
     } finally {
       clearClientAuthCookies();
       setSessionExpired(false);
