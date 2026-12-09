@@ -1,92 +1,88 @@
-import { apiFetch } from '../api';
 import { API_BASE_URL } from '../config';
+import { apiRequest, endpoints } from '../api';
 
 const root = `${API_BASE_URL}/api/platform`;
 
-async function request(path, options = {}) {
-  const response = await apiFetch(`${root}${path}`, options);
-  const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.detail || `Request failed (${response.status})`);
-  return data;
-}
-
 export const platformService = {
-  branding: (signal) => request('/branding', { signal }),
-  updateSetting: (key, value) => request(`/settings/${encodeURIComponent(key)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value }) }),
-  health: (signal) => request('/health', { signal }),
-  dashboardMetrics: (signal) => request('/dashboard/metrics', { signal }),
-  workQueue: (signal) => request('/dashboard/work-queue', { signal }),
-  notifications: (unreadOnly = false, signal) => request(`/notifications?unread_only=${unreadOnly ? 'true' : 'false'}`, { signal }),
-  markNotificationRead: (notificationId) => request(`/notifications/${notificationId}/read`, { method: 'PATCH' }),
-  searchCases: (params = {}, signal) => {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, val]) => {
-      if (val !== null && val !== undefined && val !== '') query.append(key, val);
-    });
-    const qs = query.toString();
-    return request(`/cases/search${qs ? `?${qs}` : ''}`, { signal });
-  },
-  caseTimeline: (caseId, signal) => request(`/cases/${caseId}/timeline`, { signal }),
-  caseLinks: (caseId, signal) => request(`/cases/${caseId}/links`, { signal }),
-  createCaseLink: (caseId, body) => request(`/cases/${caseId}/links`, {
+  branding: (signal) => apiRequest(endpoints.platformBranding(), { signal }),
+  updateSetting: (key, value) => apiRequest(endpoints.platformSettings(key), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value }),
+  }),
+  health: (signal) => apiRequest(endpoints.platformHealth(), { signal }),
+  dashboardMetrics: (signal) => apiRequest(endpoints.platformDashboardMetrics(), { signal }),
+  workQueue: (signal) => apiRequest(endpoints.platformWorkQueue(), { signal }),
+  notifications: (unreadOnly = false, signal) => apiRequest(endpoints.platformNotifications(), {
+    query: { unread_only: unreadOnly ? 'true' : 'false' },
+    signal,
+  }),
+  markNotificationRead: (notificationId) => apiRequest(endpoints.platformNotificationRead(notificationId), { method: 'PATCH' }),
+  searchCases: (params = {}, signal) => apiRequest(endpoints.platformCaseSearch(), { query: params, signal }),
+  caseTimeline: (caseId, signal) => apiRequest(endpoints.platformCaseTimeline(caseId), { signal }),
+  caseLinks: (caseId, signal) => apiRequest(endpoints.platformCaseLinks(caseId), { signal }),
+  createCaseLink: (caseId, body) => apiRequest(endpoints.platformCaseLinks(caseId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }),
-  createConsultation: (caseId, body) => request(`/cases/${caseId}/consultations`, {
+  createConsultation: (caseId, body) => apiRequest(endpoints.platformCaseConsultations(caseId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }),
-  reportTemplates: (signal) => request('/report-templates', { signal }),
-  createReportTemplate: (body) => request('/report-templates', {
+  reportTemplates: (signal) => apiRequest(endpoints.platformReportTemplates(), { signal }),
+  createReportTemplate: (body) => apiRequest(endpoints.platformReportTemplates(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }),
-  ingestionJobs: (signal) => request('/ingestion/jobs', { signal }),
-  batchIngestion: (action, job_ids) => request('/ingestion/batch', {
+  ingestionJobs: (signal) => apiRequest(endpoints.platformIngestionJobs(), { signal }),
+  batchIngestion: (action, job_ids) => apiRequest(endpoints.platformIngestionBatch(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, job_ids }),
   }),
-  reconciliationItems: (signal) => request('/reconciliation', { signal }),
-  resolveReconciliation: (itemId, resolvedCaseId) => request(`/reconciliation/${itemId}/resolve`, {
+  reconciliationItems: (signal) => apiRequest(endpoints.platformReconciliation(), { signal }),
+  resolveReconciliation: (itemId, resolvedCaseId) => apiRequest(endpoints.platformReconciliationResolve(itemId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resolved_case_id: resolvedCaseId }),
   }),
-  aiModels: (signal) => request('/ai/models', { signal }),
-  aiJobs: (signal) => request('/ai/jobs', { signal }),
-  hl7Events: (signal) => request('/hl7/events', { signal }),
-  compatibility: (signal) => request('/compatibility', { signal }),
-  addCompatibility: (body) => request('/compatibility', {
+  aiModels: (signal) => apiRequest(endpoints.platformAiModels(), { signal }),
+  aiJobs: (signal) => apiRequest(endpoints.platformAiJobs(), { signal }),
+  hl7Events: (signal) => apiRequest(endpoints.platformHl7Events(), { signal }),
+  compatibility: (signal) => apiRequest(endpoints.platformCompatibility(), { signal }),
+  addCompatibility: (body) => apiRequest(endpoints.platformCompatibility(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }),
-  backups: (signal) => request('/backups', { signal }),
-  retryIngestion: (id) => request(`/ingestion/jobs/${id}/retry`, { method: 'POST' }),
-  processIngestion: (id) => request(`/ingestion/jobs/${id}/process`, { method: 'POST' }),
-  replayHl7: (id) => request(`/hl7/events/${id}/replay`, { method: 'POST' }),
-  createBackup: (name = 'pathology') => request('/backups', {
+  backups: (signal) => apiRequest(endpoints.platformBackups(), { signal }),
+  retryIngestion: (id) => apiRequest(endpoints.platformIngestionRetry(id), { method: 'POST' }),
+  processIngestion: (id) => apiRequest(endpoints.platformIngestionProcess(id), { method: 'POST' }),
+  replayHl7: (id) => apiRequest(endpoints.platformHl7Replay(id), { method: 'POST' }),
+  createBackup: (name = 'pathology') => apiRequest(endpoints.platformBackups(), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
   }),
-  getViewerPreferences: (slideId, signal) => request(`/slides/${slideId}/viewer-preferences`, { signal }),
-  saveViewerPreferences: (slideId, prefs) => request(`/slides/${slideId}/viewer-preferences`, {
+  getViewerPreferences: (slideId, signal) => apiRequest(endpoints.platformSlideViewerPreferences(slideId), { signal }),
+  saveViewerPreferences: (slideId, prefs) => apiRequest(endpoints.platformSlideViewerPreferences(slideId), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(prefs),
   }),
-  deleteSlide: (slideId) => request(`/slides/${slideId}`, { method: 'DELETE' }),
-  deleteCase: (caseId, { confirmFinalized = false } = {}) => request(`/cases/${caseId}${confirmFinalized ? '?confirm_finalized=true' : ''}`, { method: 'DELETE' }),
-  hl7Samples: (signal) => request('/hl7/sandbox/samples', { signal }),
-  validateHl7: (rawPayload) => request('/hl7/sandbox/validate', {
+  deleteSlide: (slideId) => apiRequest(endpoints.platformSlide(slideId), { method: 'DELETE' }),
+  deleteCase: (caseId, { confirmFinalized = false } = {}) => apiRequest(
+    `${endpoints.platformCase(caseId)}${confirmFinalized ? '?confirm_finalized=true' : ''}`,
+    { method: 'DELETE' },
+  ),
+  hl7Samples: (signal) => apiRequest(endpoints.platformHl7Samples(), { signal }),
+  validateHl7: (rawPayload) => apiRequest(endpoints.platformHl7Validate(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw_payload: rawPayload }),
   }),
-  simulateHl7: (rawPayload) => request('/hl7/sandbox/simulate', {
+  simulateHl7: (rawPayload) => apiRequest(endpoints.platformHl7Simulate(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw_payload: rawPayload }),

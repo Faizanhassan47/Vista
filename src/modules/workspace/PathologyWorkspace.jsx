@@ -353,11 +353,12 @@ export default function App() {
   };
 
   async function abortCreatedCase(casePk) {
-    if (!casePk) return;
+    if (!casePk) return false;
     try {
-      await apiFetch(`${API}/api/cases/${casePk}/abort-create`, { method: 'DELETE' });
+      const response = await apiFetch(`${API}/api/cases/${casePk}/abort-create`, { method: 'DELETE' });
+      return response.ok || response.status === 204 || response.status === 404;
     } catch {
-      /* best-effort cleanup; create error is already shown */
+      return false;
     }
   }
 
@@ -378,29 +379,21 @@ export default function App() {
       const caseForm = new FormData(form);
       caseForm.delete('image');
       caseForm.set('case_id', caseId);
-      const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name) || !file.name.includes('.'));
+      const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name));
       const pathology = files.filter((file) => !medical.includes(file));
-      // Attach the first pathology file to create so a duplicate rolls back the case server-side.
+      // Attach the first pathology file so a duplicate is rejected and the case is rolled back server-side.
       if (pathology[0]) caseForm.set('image', pathology[0]);
       const response = await apiFetch(`${API}/api/cases`, { method: 'POST', body: caseForm });
-      let data = await response.json().catch(() => ({}));
+      const data = await response.json().catch(() => ({}));
       if (response.status === 409) {
-        throw new Error(apiErrorMessage(data.detail, 'Case or slide already exists'));
+        throw new Error(apiErrorMessage(data.detail, 'Duplicate slide — case was not created'));
       }
       if (!response.ok) {
         throw new Error(apiErrorMessage(data.detail, 'Could not create case'));
       }
       createdCasePk = data.id;
-      if (reviewer) {
-        const reviewerResponse = await apiFetch(`${API}/api/cases/${data.id}/reviewer`, {
-          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewer }),
-        });
-        const reviewerData = await reviewerResponse.json().catch(() => ({}));
-        if (!reviewerResponse.ok) {
-          await abortCreatedCase(createdCasePk);
-          throw new Error(apiErrorMessage(reviewerData.detail, 'Doctor assignment failed; case was not kept'));
-        }
-      }
+
+      // Upload slides/imaging before reviewer/patient so a duplicate never leaves a library case.
       if (medical.length) {
         const imagingForm = new FormData();
         medical.forEach((file) => imagingForm.append('files', file));
@@ -409,22 +402,37 @@ export default function App() {
         const imagingData = await imagingResponse.json().catch(() => ({}));
         if (!imagingResponse.ok) {
           await abortCreatedCase(createdCasePk);
-          throw new Error(apiErrorMessage(imagingData.detail, 'Imaging upload failed; case was not created'));
+          createdCasePk = null;
+          throw new Error(apiErrorMessage(imagingData.detail, 'Duplicate or invalid imaging — case was not created'));
         }
       }
       for (const [index, file] of pathology.slice(pathology[0] ? 1 : 0).entries()) {
         const slideForm = new FormData();
         slideForm.append('image', file);
         const slideNumber = (pathology[0] ? index + 2 : index + 1);
-        slideForm.append('label', slideNumber === 1 ? (form.elements.slide_label.value || 'Slide 1') : `Slide ${slideNumber}`);
-        slideForm.append('specimen_description', form.elements.specimen_description.value || '');
+        slideForm.append('label', slideNumber === 1 ? (form.elements.slide_label?.value || 'Slide 1') : `Slide ${slideNumber}`);
+        slideForm.append('specimen_description', form.elements.specimen_description?.value || '');
         const slideResponse = await apiFetch(`${API}/api/cases/${data.id}/slides`, { method: 'POST', body: slideForm });
         const slideData = await slideResponse.json().catch(() => ({}));
         if (!slideResponse.ok) {
           await abortCreatedCase(createdCasePk);
-          throw new Error(apiErrorMessage(slideData.detail, `${file.name}: upload failed; case was not created`));
+          createdCasePk = null;
+          throw new Error(apiErrorMessage(slideData.detail, `${file.name}: duplicate or upload failed — case was not created`));
         }
       }
+
+      if (reviewer) {
+        const reviewerResponse = await apiFetch(`${API}/api/cases/${data.id}/reviewer`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewer }),
+        });
+        const reviewerData = await reviewerResponse.json().catch(() => ({}));
+        if (!reviewerResponse.ok) {
+          await abortCreatedCase(createdCasePk);
+          createdCasePk = null;
+          throw new Error(apiErrorMessage(reviewerData.detail, 'Doctor assignment failed; case was not kept'));
+        }
+      }
+
       let linkWarning = '';
       try {
         await patientService.linkCase(selectedPatient.id, { case_id: data.id, accession_number: data.case_id, priority: 'Routine' });
@@ -441,6 +449,7 @@ export default function App() {
       if (linkWarning) toast.error(`Case ${data.case_id} was created, but the patient link did not finish: ${linkWarning}`);
       else toast.success(`Case “${data.case_id}” created by ${createdBy} at ${createdAtLocal}.`);
     } catch (error) {
+      if (createdCasePk) await abortCreatedCase(createdCasePk);
       toast.error(error.message);
     } finally {
       setBusy(false);

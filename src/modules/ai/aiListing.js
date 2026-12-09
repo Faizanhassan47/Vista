@@ -27,15 +27,11 @@ export const AI_WORKSPACES = [
   { id: 'radiology', label: 'Radiology viewer (DICOM / NIfTI)' },
 ];
 
-<<<<<<< HEAD
-const RADIOLOGY_ONLY_CODES = new Set(['NEUROMRI_SLICE_CLASSIFICATION', 'TOTALSEGMENTATOR', 'XRAY_CHEST_ANALYSIS']);
-=======
 const RADIOLOGY_ONLY_CODES = new Set([
   'NEUROMRI_SLICE_CLASSIFICATION',
   'TOTALSEGMENTATOR',
   'XRAY_CHEST_ANALYSIS',
 ]);
->>>>>>> 77694e9ac7373a189820ce95bdfe17d68d25d448
 
 export function featureWorkspaces(feature) {
   if (RADIOLOGY_ONLY_CODES.has(feature?.feature_code)) return ['radiology'];

@@ -483,12 +483,12 @@
     color: var(--color-text);
 }
 
-.patient-delete-warning {
+.patient-delete-dialog .patient-delete-warning {
     padding: var(--spacing-sm) var(--spacing-md);
     border-radius: var(--radius-sm);
     border: var(--border-width) solid var(--color-warning-border, #fcd34d);
     background: var(--color-warning-soft, #fef3c7);
-    color: var(--color-warning-text, #92400e);
+    color: var(--color-warning-text, #855c15);
     font-size: var(--font-size-sm);
 }
 
