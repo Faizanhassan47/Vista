@@ -73,6 +73,14 @@ export default function CaseRecordPage() {
   const slides = caseItem.slides || [];
   const slide = slides.find((item) => item.id === slideId) || slides[0] || null;
   const image = slide?.thumbnail_url || slide?.image_url || '';
+  const slideKind = `${slide?.file_type || ''} ${slide?.format || ''} ${slide?.filename || ''}`.toLowerCase();
+  const isRadiology = Boolean(slide) && (/\b(dicom|nifti|nrrd|nhdr)\b/.test(slideKind) || /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(slide?.filename || ''));
+  const isPathology = Boolean(slide) && !isRadiology && (/\b(wsi|svs|tiff|ndpi|mrxs|scn|jpeg|png|picture)\b/.test(slideKind) || /\.(svs|tif|tiff|ndpi|mrxs|scn|jpg|jpeg|png)$/i.test(slide?.filename || ''));
+  const detailLabel = isRadiology
+    ? 'Examination Details (Optional)'
+    : isPathology
+      ? 'Specimen Details (Optional)'
+      : 'Specimen / Examination Details (Optional)';
 
   return (
     <main className="create-case-page case-library__preview" id="main-content">
@@ -89,8 +97,13 @@ export default function CaseRecordPage() {
             <label className="create-case-page__row"><span>Case Description</span><input value={caseItem.description || ''} readOnly /></label>
             <label className="create-case-page__row"><span>Assigned Pathologist</span><input value={caseItem.reviewer || 'Unassigned'} readOnly /></label>
             <label className="create-case-page__row"><span>Associated Slides</span><input value={slides.length ? String(slides.length).padStart(2, '0') : ''} readOnly /></label>
+<<<<<<< HEAD
             <div className="create-case-page__row"><span>Created by</span><output>{caseItem.created_by || 'Not recorded'}</output></div>
             <div className="create-case-page__row"><span>Created at</span><time dateTime={caseItem.created_at || undefined}>{formatDeviceDateTime(caseItem.created_at)}</time></div>
+=======
+            <label className="create-case-page__row"><span>Image / Slide Name</span><input value={slide?.label || ''} readOnly aria-label="Image / Slide Name" /></label>
+            <label className="create-case-page__row"><span>{detailLabel}</span><input value={slide?.specimen_description || ''} readOnly aria-label={detailLabel} /></label>
+>>>>>>> 77694e9ac7373a189820ce95bdfe17d68d25d448
           </div>
           {error && <p role="alert">{error}</p>}
           <div className="create-case-page__actions">

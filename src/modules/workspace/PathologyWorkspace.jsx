@@ -10,7 +10,7 @@ import Field from '../../components/Field/Field';
 import ReportEditor from '../../components/ReportEditor/ReportEditor';
 import Tabs from '../../components/Tabs/Tabs';
 import SlideViewer from '../../components/SlideViewer/SlideViewer';
-import { isAdministratorRole, isAuditorRole, SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE } from '../../config/roles';
+import { isAdministratorRole, isAuditorRole, isIntakeRole, canWriteClinicalRecord, SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE } from '../../config/roles';
 import './PathologyWorkspace.css';
 import Login from '../auth/Login';
 import { useAuth } from '../auth/AuthProvider';
@@ -83,6 +83,7 @@ export default function App() {
   const [reviewersError, setReviewersError] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [assigningReviewer, setAssigningReviewer] = useState(false);
   const [wsiLimitMb, setWsiLimitMb] = useState(2048);
   const [showSlideForm, setShowSlideForm] = useState(false);
   const [showCreateCase, setShowCreateCase] = useState(location.pathname === '/create-case' || searchParams.get('createCase') === '1');
@@ -614,6 +615,26 @@ export default function App() {
     }
   }
 
+  async function assignPathologist(event) {
+    event.preventDefault();
+    if (!selectedCase || assigningReviewer) return;
+    const nextReviewer = event.currentTarget.elements.reviewer.value;
+    const currentReviewer = selectedCase.reviewer || '';
+    if (nextReviewer === currentReviewer) return;
+    if (!nextReviewer && !window.confirm('Clear the assigned pathologist for this case?')) return;
+    setAssigningReviewer(true);
+    try {
+      const updated = await caseService.assignReviewer(selectedCase.id, nextReviewer);
+      const normalized = normalizeCase(updated);
+      setCases((current) => current.map((item) => (item.id === selectedCase.id ? { ...item, ...normalized, slides: item.slides } : item)));
+      toast.success(nextReviewer ? 'Pathologist assigned.' : 'Pathologist assignment cleared.');
+    } catch (error) {
+      toast.error(error.message || 'Could not update the assigned pathologist.');
+    } finally {
+      setAssigningReviewer(false);
+    }
+  }
+
   async function updateReview(event, endpoint, successText) {
     event.preventDefault();
     if (busy || !selectedCase) return;
@@ -763,10 +784,10 @@ export default function App() {
                   <div className="viewer-info-title"><Layers size={20} color="var(--primary)" /><h2>{selectedCase.case_id}</h2><span className="specimen-tag">{selectedCase.slide_count} slides</span></div>
                   <div className="viewer-header-actions">
                     {isAdministratorRole(user?.role) && <button type="button" className="btn-control-secondary btn-case-remove" onClick={() => setDeleteCaseTarget(selectedCase)}><Trash2 size={15} /> Remove case</button>}
-                    {!isAuditorRole(user?.role) && <button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Upload size={15} /> Add slide</button>}
+                    {isIntakeRole(user?.role) && <button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Upload size={15} /> Add slide</button>}
                   </div>
                 </div>
-                {caseSection === 'details' && <section className="case-tab-page"><h2>Case details</h2><dl className="case-tab-detail-grid"><div><dt>Status</dt><dd>{selectedCase.status || 'New'}</dd></div><div><dt>Patient ID</dt><dd>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</dd></div><div><dt>Reviewer</dt><dd>{selectedCase.reviewer || 'Unassigned'}</dd></div></dl></section>}
+                {caseSection === 'details' && <section className="case-tab-page"><h2>Case details</h2><dl className="case-tab-detail-grid"><div><dt>Status</dt><dd>{selectedCase.status || 'New'}</dd></div><div><dt>Patient ID</dt><dd>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</dd></div><div><dt>Reviewer</dt><dd>{selectedCase.reviewer || 'Unassigned'}</dd></div></dl>{isIntakeRole(user?.role) && <form className="case-tab-assign" onSubmit={assignPathologist}><Field label="Assign / change pathologist"><select name="reviewer" key={`${selectedCase.id}:${selectedCase.reviewer || ''}`} defaultValue={selectedCase.reviewer || ''} disabled={assigningReviewer || reviewersLoading}><option value="">Unassigned</option>{availableReviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.username}>{reviewer.display_name || reviewer.username}</option>)}</select></Field>{reviewersError && <p role="alert">{reviewersError}</p>}<button type="submit" className="btn-primary" disabled={assigningReviewer || reviewersLoading}>{assigningReviewer ? 'Saving…' : 'Save assignment'}</button></form>}</section>}
                 {caseSection === 'report' && <section className="case-tab-page case-tab-page--report"><ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} /></section>}
 
                 <aside className="case-inspector">
@@ -777,7 +798,7 @@ export default function App() {
                     <div className="review-panel-title"><ClipboardCheck size={17} /><div><h3>Case review</h3><span>Review status and recorded notes.</span></div></div>
                     {isAuditorRole(user?.role) ? <p className="review-empty">Auditor mode: Read-only access.</p> : <>
                       <form onSubmit={(e) => updateReview(e, 'status', 'Status updated.')}><Field label="Case status"><select name="status" defaultValue={selectedCase.status || 'New'}>{CASE_STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></Field><button type="submit" className="btn-primary" disabled={busy}>Update status</button></form>
-                      <form onSubmit={addReviewNote}><Field label="Review note"><textarea name="note" required /></Field><button type="submit" className="btn-primary" disabled={busy}>Add note</button></form>
+                      {canWriteClinicalRecord(user?.role) && <form onSubmit={addReviewNote}><Field label="Review note"><textarea name="note" required /></Field><button type="submit" className="btn-primary" disabled={busy}>Add note</button></form>}
                     </>}
                     <div className="review-records"><details open><summary>Notes ({(selectedCase.review_notes || []).length})</summary>{(selectedCase.review_notes || []).map((note) => <article key={note.id}><strong>{note.author}</strong><p>{note.note}</p></article>)}</details></div>
                   </section>}
@@ -792,7 +813,7 @@ export default function App() {
               <Empty icon={FileImage} title="This case has no slides" text="Use Add Slide to attach a JPG, PNG, or SVS file." />
             </div> : <>
               <div className="slide-tray" aria-label="Case slide tray">
-                <div className="slide-tray-heading"><strong>Slides ({selectedCase.slides.length})</strong><button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Plus size={13} /> Add</button></div>
+                <div className="slide-tray-heading"><strong>Slides ({selectedCase.slides.length})</strong>{isIntakeRole(user?.role) && <button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Plus size={13} /> Add</button>}</div>
                 {selectedCase.slides.map((slide) => <div key={slide.id} className={`tray-item ${slide.id === selectedSlideId ? 'tray-active' : ''} ${compareSlideIds.includes(slide.id) ? 'tray-compare-active' : ''}`}>
                   <button type="button" className="tray-select" onClick={() => selectSlide(slide)}>
                     <img src={slide.thumbnail_url} alt={`${slide.label} thumbnail`} loading="lazy" />
@@ -802,7 +823,7 @@ export default function App() {
                       </span></span>
                   </button>
                   <div className="tray-actions">
-                    <button type="button" className="tray-edit" aria-label={`Edit ${slide.label}`} title="Edit slide details" onClick={() => setEditingSlideId(slide.id)}><Edit3 size={14} /></button>
+                    {isIntakeRole(user?.role) && <button type="button" className="tray-edit" aria-label={`Edit ${slide.label}`} title="Edit slide details" onClick={() => setEditingSlideId(slide.id)}><Edit3 size={14} /></button>}
                     {canRemoveSlides && <button type="button" className="tray-delete" aria-label={`Remove ${slide.label}`} title="Remove slide" onClick={() => setDeleteSlideTarget(slide)}><Trash2 size={14} /></button>}
                     <button type="button" className="tray-compare" disabled={slide.id === selectedSlideId || (openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id))} aria-label={compareSlideIds.includes(slide.id) ? `Remove ${slide.label} from multi-screen view` : `Add ${slide.label} to multi-screen view`} aria-pressed={compareSlideIds.includes(slide.id)} title={slide.id === selectedSlideId ? 'Primary screen' : openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id) ? 'Maximum 4 screens reached' : compareSlideIds.includes(slide.id) ? 'Remove screen' : 'Add screen'} onClick={() => toggleScreenSlide(slide)}><Columns size={14} /></button>
                   </div>

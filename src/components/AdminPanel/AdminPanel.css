@@ -65,10 +65,6 @@
   transition: border-color var(--transition-fast);
 }
 
-.user-form select {
-  color-scheme: dark;
-}
-
 .user-form input:hover,
 .user-form select:hover {
   border-color: var(--border-interactive);
@@ -595,6 +591,14 @@
   padding: 0 28px 0 10px;
   background: var(--color-primary-soft);
   border-color: var(--color-border-strong);
+}
+
+.admin-panel select {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] .admin-panel select {
+  color-scheme: dark;
 }
 
 .btn-secondary,

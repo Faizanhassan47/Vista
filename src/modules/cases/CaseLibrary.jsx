@@ -5,7 +5,7 @@ import { caseService } from '../../services/caseService';
 import { platformService } from '../../services/platformService';
 import Modal from '../../components/Modal/Modal';
 import { useAuth } from '../auth/AuthProvider';
-import { isAdministratorRole } from '../../config/roles';
+import { isAdministratorRole, isIntakeRole } from '../../config/roles';
 import { notifyClinicalDataChanged } from '../../services/clinicalDataEvents';
 import Pagination from '../../components/Pagination/Pagination';
 import FilterBar from '../../components/FilterBar/FilterBar';
@@ -103,7 +103,7 @@ export default function CaseLibrary() {
       && (!dateTo || (createdTime !== null && createdTime < toExclusive));
   });
   const canDeleteCases = isAdministratorRole(user?.role);
-  const canCreateCases = isAdministratorRole(user?.role) || user?.role === 'Laboratory Manager / Supervisor';
+  const canCreateCases = isIntakeRole(user?.role);
   const applySavedView = (viewName) => {
     if (viewName === 'mine') { setAssignedToMe(true); setStatus('All'); }
     if (viewName === 'awaiting') { setAssignedToMe(false); setStatus('New'); }

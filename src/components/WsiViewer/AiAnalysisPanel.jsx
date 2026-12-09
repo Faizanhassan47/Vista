@@ -27,9 +27,16 @@ import { grandqcService } from '../../services/grandqcService';
 import { qcClassColor } from './GrandQCOverlay';
 import './AiAnalysisPanel.css';
 
+const RADIOLOGY_VIEWER_FEATURE_CODES = new Set([
+  'NEUROMRI_SLICE_CLASSIFICATION',
+  'TOTALSEGMENTATOR',
+  'XRAY_CHEST_ANALYSIS',
+]);
+
 function isPathologyViewerFeature(feature) {
   if (isRetiredAiFeature(feature) || isCatalogCardRemoved(feature)) return false;
   return featureVisibleInWorkspace(feature, 'pathology')
+    && !RADIOLOGY_VIEWER_FEATURE_CODES.has(feature?.feature_code)
     && feature.is_entitled && feature.is_active && feature.is_implemented && feature.user_enabled;
 }
 

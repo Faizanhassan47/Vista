@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { isAdministratorRole, isClinicalReadRole, isIntakeRole, isAuditorRole } from '../config/roles';
+import { isAdministratorRole, isClinicalReadRole, isIntakeRole, isAuditorRole, canWriteClinicalRecord } from '../config/roles';
 
 describe('Role-Based Access Control configuration', () => {
   it('correctly verifies System Administrator role privileges', () => {
@@ -25,6 +25,13 @@ describe('Role-Based Access Control configuration', () => {
     expect(isClinicalReadRole('Pathologist')).toBe(true);
     expect(isClinicalReadRole('Auditor')).toBe(true);
     expect(isClinicalReadRole('Guest')).toBe(false);
+  });
+
+  it('limits clinical record edits to administrators and pathologists', () => {
+    expect(canWriteClinicalRecord('Super Administrator')).toBe(true);
+    expect(canWriteClinicalRecord('System Administrator')).toBe(true);
+    expect(canWriteClinicalRecord('Pathologist')).toBe(true);
+    expect(canWriteClinicalRecord('Laboratory Manager')).toBe(false);
   });
 
   it('correctly identifies Auditor role', () => {
