@@ -104,9 +104,8 @@ export default function PatientPicker({ value, onChange, initialPatientId = null
           <Field label="First name *"><input name="first_name" value={form.first_name} onChange={changeForm} required maxLength={120} /></Field>
           <Field label="Last name *"><input name="last_name" value={form.last_name} onChange={changeForm} required maxLength={120} /></Field>
           <Field label="CNIC *"><input name="cnic" value={form.cnic} onChange={changeForm} required inputMode="numeric" pattern="\d{13}" minLength={13} maxLength={13} title="CNIC must be exactly 13 digits" placeholder="13 digits, no dashes" /></Field>
-          <Field label="Medical record number"><input name="medical_record_number" value={form.medical_record_number} onChange={changeForm} maxLength={120} /></Field>
           <Field label="Date of birth"><input name="date_of_birth" type="date" value={form.date_of_birth} onChange={changeForm} max={new Date().toISOString().slice(0, 10)} /></Field>
-          <Field label="Sex"><select name="sex" value={form.sex} onChange={changeForm}><option value="">Not recorded</option><option>Female</option><option>Male</option><option>Intersex</option><option>Unknown</option><option>Not stated</option></select></Field>
+          <Field label="Gender"><select name="sex" value={form.sex} onChange={changeForm}><option value="">Not recorded</option><option>Male</option><option>Female</option></select></Field>
         </div>
         {duplicates.length > 0 && <div className="patient-picker__duplicates" role="alert"><strong>Possible duplicate found</strong>
           <p>Use an existing record instead of creating a new one.</p>

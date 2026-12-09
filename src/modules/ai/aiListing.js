@@ -15,9 +15,14 @@ export const AI_WORKSPACES = [
   { id: 'radiology', label: 'Radiology viewer (DICOM / NIfTI)' },
 ];
 
-const RADIOLOGY_ONLY_CODES = new Set(['NEUROMRI_SLICE_CLASSIFICATION', 'TOTALSEGMENTATOR']);
+const RADIOLOGY_ONLY_CODES = new Set([
+  'NEUROMRI_SLICE_CLASSIFICATION',
+  'TOTALSEGMENTATOR',
+  'XRAY_CHEST_ANALYSIS',
+]);
 
 export function featureWorkspaces(feature) {
+  if (RADIOLOGY_ONLY_CODES.has(feature?.feature_code)) return ['radiology'];
   if (Array.isArray(feature?.catalog_workspaces) && feature.catalog_workspaces.length) {
     return feature.catalog_workspaces.map((item) => String(item).toLowerCase());
   }
@@ -29,7 +34,6 @@ export function featureWorkspaces(feature) {
   } catch {
     /* use defaults */
   }
-  if (RADIOLOGY_ONLY_CODES.has(feature?.feature_code)) return ['radiology'];
   return ['pathology'];
 }
 

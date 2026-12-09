@@ -6,7 +6,7 @@ export const HU_TISSUE_PRESETS = [
     min: -1000,
     max: -990,
     rangeLabel: '−1000',
-    use: 'Background removal, trachea, and airway segmentation',
+    use: 'Very low attenuation. A density filter, not an airway segmentation.',
   },
   {
     id: 'lung',
@@ -14,7 +14,7 @@ export const HU_TISSUE_PRESETS = [
     min: -950,
     max: -400,
     rangeLabel: '−950 to −400',
-    use: 'Lung volume and pulmonary nodule isolation',
+    use: 'Low-attenuation range often used for aerated lung. Not an automatic lung segmentation.',
   },
   {
     id: 'fat',
@@ -38,15 +38,15 @@ export const HU_TISSUE_PRESETS = [
     min: 10,
     max: 100,
     rangeLabel: '+10 to +100',
-    use: 'Organs, muscle, and unenhanced blood',
+    use: 'A soft-tissue attenuation band. It does not identify a specific organ or fluid.',
   },
   {
     id: 'contrast',
-    label: 'Contrast-enhanced blood',
+    label: 'Higher soft tissue',
     min: 100,
     max: 400,
     rangeLabel: '+100 to +400',
-    use: 'Angiography, heart chambers, and vascular trees',
+    use: 'A higher attenuation band. It does not identify contrast, blood, or vessels.',
   },
   {
     id: 'cancellous',
@@ -62,7 +62,7 @@ export const HU_TISSUE_PRESETS = [
     min: 400,
     max: 2000,
     rangeLabel: '+400 to +2000',
-    use: 'Skeletal segmentation and fracture modeling',
+    use: 'High attenuation often seen in dense bone. Other materials can share this range.',
   },
   {
     id: 'metal',

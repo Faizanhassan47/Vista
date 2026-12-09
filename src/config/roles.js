@@ -22,6 +22,10 @@ export function isIntakeRole(role) {
   return role === SUPER_ADMIN_ROLE || role === SYSTEM_ADMIN_ROLE || role === 'Laboratory Manager';
 }
 
+export function canWriteClinicalRecord(role) {
+  return isAdministratorRole(role) || role === 'Pathologist';
+}
+
 export function isClinicalReadRole(role) {
   return role === SYSTEM_ADMIN_ROLE || role === 'Laboratory Manager' || role === 'Pathologist' || role === 'Auditor';
 }

@@ -93,6 +93,14 @@ function MprPane({
       params.set('center', String(wlCenter));
       params.set('width', String(wlWidth));
     }
+    if (threshold) {
+      params.set('min_value', String(threshold.low));
+      params.set('max_value', String(threshold.high));
+      if (threshold.displayCenter != null && threshold.displayWidth > 0) {
+        params.set('display_center', String(threshold.displayCenter));
+        params.set('display_width', String(threshold.displayWidth));
+      }
+    }
     setError('');
     apiFetch(`${API_BASE_URL}/api/slides/${slideId}/radiology/frame?${params}`, { signal: controller.signal })
       .then(async (response) => {
@@ -111,7 +119,7 @@ function MprPane({
         if (err.name !== 'AbortError') setError(err.message);
       });
     return () => controller.abort();
-  }, [slideId, plane, index, count, wlCenter, wlWidth]);
+  }, [slideId, plane, index, count, wlCenter, wlWidth, threshold]);
 
   useEffect(() => {
     if (!segmentation?.jobId || !segmentation.visible) {
@@ -224,7 +232,6 @@ function MprPane({
       {url ? (
         <div className="radiology-mpr__frame" ref={frameRef}>
           <img src={url} alt="" draggable={false} />
-          {mask ? <img className="radiology-stage__overlay" src={mask} alt="" style={{ opacity: (threshold?.opacity ?? 55) / 100 }} /> : null}
           {segUrl ? <img className="neuromri-cam" src={segUrl} alt="" style={{ opacity: (segmentation?.opacity ?? 55) / 100 }} /> : null}
           <span className="radiology-mpr__hair radiology-mpr__hair--v" style={{ left: `${hair.x * 100}%` }} />
           <span className="radiology-mpr__hair radiology-mpr__hair--h" style={{ top: `${hair.y * 100}%` }} />

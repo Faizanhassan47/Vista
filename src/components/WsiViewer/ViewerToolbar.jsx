@@ -54,6 +54,7 @@ export default function ViewerToolbar({
   // Draw Mode & Controls
   drawMode,
   setDrawMode,
+  canAnnotate = true,
 }) {
   const [annotationMenuOpen, setAnnotationMenuOpen] = useState(false);
   const [offset, setOffset] = useState(null);
@@ -218,10 +219,10 @@ export default function ViewerToolbar({
           </button>
           {annotationMenuOpen && <div className="annotation-toolbar-menu__popup" role="menu" aria-label="Annotation tools">
             <button type="button" role="menuitemcheckbox" aria-checked={annotationsVisible} onClick={onToggleAnnotations}>{annotationsVisible ? <Eye size={15} /> : <EyeOff size={15} />}<span>Show annotations</span></button>
-            <div className="annotation-toolbar-menu__separator" />
-            <button type="button" role="menuitemradio" aria-checked={drawMode === 'rectangle'} onClick={() => selectAnnotationTool('rectangle')}><Square size={15} /><span>Rectangle</span></button>
-            <button type="button" role="menuitemradio" aria-checked={drawMode === 'ellipse'} onClick={() => selectAnnotationTool('ellipse')}><Circle size={15} /><span>Circle</span></button>
-            <button type="button" role="menuitemradio" aria-checked={drawMode === 'freehand'} onClick={() => selectAnnotationTool('freehand')}><PenTool size={15} /><span>Pen tool</span></button>
+            {canAnnotate && <div className="annotation-toolbar-menu__separator" />}
+            {canAnnotate && <button type="button" role="menuitemradio" aria-checked={drawMode === 'rectangle'} onClick={() => selectAnnotationTool('rectangle')}><Square size={15} /><span>Rectangle</span></button>}
+            {canAnnotate && <button type="button" role="menuitemradio" aria-checked={drawMode === 'ellipse'} onClick={() => selectAnnotationTool('ellipse')}><Circle size={15} /><span>Circle</span></button>}
+            {canAnnotate && <button type="button" role="menuitemradio" aria-checked={drawMode === 'freehand'} onClick={() => selectAnnotationTool('freehand')}><PenTool size={15} /><span>Pen tool</span></button>}
           </div>}
         </div>
       </div>

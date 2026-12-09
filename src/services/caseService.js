@@ -22,6 +22,11 @@ export const caseService = {
     return request(`/api/cases${suffix}`, { signal });
   },
   reviewers: (signal) => request('/api/reviewers', { signal }),
+  assignReviewer: (caseId, reviewer) => request(`/api/cases/${caseId}/reviewer`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reviewer }),
+  }),
   updateStatus: (caseId, status, signal) => request(`/api/cases/${caseId}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

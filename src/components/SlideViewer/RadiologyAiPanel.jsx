@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { TotalSegmentatorPanel } from './TotalSegmentatorPanel';
+import { XrayPanel } from './XrayPanel';
 import { apiFetch } from '../../api';
 import { API_BASE_URL } from '../../config';
 import { aiSubscriptionService } from '../../services/aiSubscriptionService';
@@ -19,6 +20,12 @@ export const RAD_AI_MODELS = [
     featureCode: 'TOTALSEGMENTATOR',
     label: 'TotalSegmentator',
     hint: 'Anatomical structures on a verified CT or MRI volume.',
+  },
+  {
+    id: 'xray',
+    featureCode: 'XRAY_CHEST_ANALYSIS',
+    label: 'TorchXRayVision DenseNet-121',
+    hint: 'Eighteen research scores for one PNG, JPG, or uncompressed CR/DX radiograph.',
   },
 ];
 
@@ -49,6 +56,7 @@ export default function RadiologyAiPanel({
   const modality = storedModality || dicomModality;
   const isMr = modality === 'MR' || modality === 'MRI';
   const isCt = modality === 'CT';
+  const isXray = modality === 'CR' || modality === 'DX';
   const needsMriVerification = slide?.file_type === 'nifti' && !isMr && !isCt;
   const isNifti = slide?.file_type === 'nifti';
   const activePlane = viewMode === '3d'
@@ -77,9 +85,9 @@ export default function RadiologyAiPanel({
   }, []);
 
   useEffect(() => {
-    const preferred = isCt ? 'totalseg' : 'neuromri';
+    const preferred = isXray ? 'xray' : (isCt ? 'totalseg' : 'neuromri');
     setFeature(radModels.some((item) => item.id === preferred) ? preferred : (radModels[0]?.id || 'neuromri'));
-  }, [slide?.id, isCt, radModels]);
+  }, [slide?.id, isCt, isXray, radModels]);
 
   useEffect(() => () => { verifyAbort.current?.abort(); }, []);
 
@@ -134,11 +142,16 @@ export default function RadiologyAiPanel({
           )}
         </div>
         <p className="ai-feature-selector__description">
-          NeuroMRI and TotalSegmentator run when this study and your account allow them. Results stay with the slide.
+          NeuroMRI, TotalSegmentator, and chest X-ray analysis run when this study and your account allow them. Results stay with the slide.
         </p>
       </div>
 
-      {feature === 'totalseg' ? (
+      {feature === 'xray' ? (
+        <div className="ai-panel__section">
+          <p className="imaging-note">{selectedModel?.hint}</p>
+          <XrayPanel slide={slide} index={activeIndex} />
+        </div>
+      ) : feature === 'totalseg' ? (
         <div className="ai-panel__section">
           <p className="imaging-note">{selectedModel?.hint}</p>
           <TotalSegmentatorPanel

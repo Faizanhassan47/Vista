@@ -3298,9 +3298,19 @@ body {
   font-weight: 600;
 }
 
+.case-tab-assign {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  margin-top: 16px;
+}
+
 .layout--section-details .multi-slide-card,
 .layout--section-report .multi-slide-card {
-  display: none;
+  display: block;
+  height: auto;
+  max-height: none;
+  overflow: auto;
 }
 
 .layout--section-details .form-card,
@@ -3651,6 +3661,14 @@ body {
 /* Keep each case-workflow tab as a distinct page instead of leaving the slide workspace underneath it. */
 .layout.layout--section-details .multi-slide-card,
 .layout.layout--section-report .multi-slide-card {
+  display: block;
+  height: auto;
+  max-height: none;
+  overflow: auto;
+}
+
+.layout.layout--section-details .multi-slide-card > :not(.case-tab-page),
+.layout.layout--section-report .multi-slide-card > :not(.case-tab-page) {
   display: none;
 }
 

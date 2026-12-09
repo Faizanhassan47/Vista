@@ -43,6 +43,13 @@ export default function CreateCaseForm({
   };
 
   const removeFile = (fileToRemove) => setFiles((current) => current.filter((file) => file !== fileToRemove));
+  const radiologyFile = (file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name);
+  const radiologyCount = files.filter(radiologyFile).length;
+  const detailLabel = files.length === 0 || (radiologyCount > 0 && radiologyCount < files.length)
+    ? 'Specimen / Examination Details (Optional)'
+    : radiologyCount === files.length
+      ? 'Examination Details (Optional)'
+      : 'Specimen Details (Optional)';
 
   return (
     <section className="create-case-page">
@@ -78,8 +85,8 @@ export default function CreateCaseForm({
               </select>
             </label>
           
-            <label className="create-case-page__row"><span>New Field</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="First slide label" /></label>
-            <label className="create-case-page__row"><span>New Field</span><input name="specimen_description" placeholder="Optional specimen details" aria-label="Specimen description" /></label>
+            <label className="create-case-page__row"><span>Image / Slide Name</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="Image / Slide Name" /></label>
+            <label className="create-case-page__row"><span>{detailLabel}</span><input name="specimen_description" placeholder="Optional specimen details" aria-label={detailLabel} /></label>
           </div>
           <div className="create-case-page__actions">
             <Link className="create-case-page__cancel" to="/case-library">Cancel</Link>

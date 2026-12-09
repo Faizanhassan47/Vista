@@ -163,6 +163,23 @@ function configureVolumeLook(property, spacing, { shaded = true } = {}) {
   property.modified();
 }
 
+function writeAnatomyOpacity(current, scale) {
+  const fn = current?.opacityFn;
+  if (!fn?.getSize) return;
+  if (!current.baseOpacity) {
+    const nodes = [];
+    const value = [0, 0, 0, 0];
+    for (let index = 0; index < fn.getSize(); index += 1) {
+      fn.getNodeValue(index, value);
+      nodes.push([value[0], value[1], value[2], value[3]]);
+    }
+    current.baseOpacity = nodes;
+  }
+  fn.removeAllPoints();
+  current.baseOpacity.forEach(([x, y, midpoint, sharpness]) => fn.addPointLong(x, Math.max(0, y * scale), midpoint, sharpness));
+  fn.modified();
+}
+
 function classifyThresholdBand(lo, hi, tissueId) {
   if (tissueId && HU_TISSUE_PRESETS.some((item) => item.id === tissueId)) return tissueId;
   const mid = (lo + hi) / 2;
@@ -386,6 +403,11 @@ export default function MedicalVolume3DViewer({
   externalThreshold = null,
   onCommitThreshold = null,
   segmentation = null,
+  vesselVolume = null,
+  vesselMode = 'off',
+  vesselOpacity = 70,
+  vesselSensitivity = 50,
+  vesselAnatomyOpacity = 100,
 }) {
   const host = useRef(null);
   const scene = useRef(null);
@@ -394,6 +416,8 @@ export default function MedicalVolume3DViewer({
   const [status, setStatus] = useState('Loading volume…');
   const [preview, setPreview] = useState(false);
   const [preset, setPreset] = useState(hu ? 'Soft tissue' : 'Brain detail');
+  const [volumeEpoch, setVolumeEpoch] = useState(0);
+  const [volumeFilter, setVolumeFilter] = useState('bones');
   const [quality, setQuality] = useState('balanced');
   const [dimensions, setDimensions] = useState('');
   const cameraRef = useRef(null);
@@ -450,6 +474,11 @@ export default function MedicalVolume3DViewer({
     overlay.setMapper(overlayMapper);
     overlay.getProperty().setRGBTransferFunction(0, overlayColor);
     overlay.getProperty().setScalarOpacity(0, overlayOpacity);
+    const overlayColor1 = vtkColorTransferFunction.newInstance();
+    const overlayOpacity1 = vtkPiecewiseFunction.newInstance();
+    overlay.getProperty().setRGBTransferFunction(1, overlayColor1);
+    overlay.getProperty().setScalarOpacity(1, overlayOpacity1);
+    overlay.getProperty().setIndependentComponents(true);
     overlay.setVisibility(false);
     renderer.addVolume(overlay);
     const organColor = vtkColorTransferFunction.newInstance();
@@ -543,7 +572,7 @@ export default function MedicalVolume3DViewer({
     renderer.addActor(outline);
     scene.current = {
       view, actor, mapper, color, opacityFn, renderer, cubes, surface, orientation,
-      overlay, overlayMapper, overlayColor, overlayOpacity, organs, organMapper, organColor, organOpacity, clipPlanes, outline, outlinePoly,
+      overlay, overlayMapper, overlayColor, overlayOpacity, overlayColor1, overlayOpacity1, organs, organMapper, organColor, organOpacity, clipPlanes, outline, outlinePoly,
       crossX, crossY, crossZ, probe, probeSource,
       quality: initialQuality, surfaceReady: false, spacing: [1, 1, 1], dims: [1, 1, 1], shaded: true,
       blendMode: 'composite',
@@ -597,6 +626,107 @@ export default function MedicalVolume3DViewer({
 
   useEffect(() => {
     const current = scene.current;
+    if (!current?.overlay || !current.actor) return;
+    const restoreAnatomy = () => {
+      current.actor.setVisibility(true);
+      writeAnatomyOpacity(current, 1);
+    };
+    if (!vesselVolume || vesselMode === 'off' || vesselMode === 'original') {
+      current.overlay.setVisibility(false);
+      restoreAnatomy();
+      current.view.getRenderWindow().render();
+      return;
+    }
+    const anatomy = current.image?.getPointData()?.getScalars()?.getData();
+    const vessel = vesselVolume.values;
+    if (!anatomy || anatomy.length !== vessel.length) {
+      current.overlay.setVisibility(false);
+      restoreAnatomy();
+      setStatus(anatomy
+        ? `Vessel volume has ${vessel.length} voxels and the anatomy volume has ${anatomy.length}. They were not combined.`
+        : 'The anatomy volume is not loaded, so vessel enhancement was not applied.');
+      console.warn('[vessel] not bound', { anatomy: anatomy?.length || 0, vessel: vessel.length, dims: vesselVolume.dims });
+      return;
+    }
+    let low = Infinity;
+    let high = -Infinity;
+    let sum = 0;
+    let above = 0;
+    for (let index = 0; index < vessel.length; index += 1) {
+      const response = vessel[index];
+      if (response < low) low = response;
+      if (response > high) high = response;
+      sum += response;
+    }
+    let sampleMin = Infinity;
+    for (let index = 0; index < anatomy.length; index += 1) if (anatomy[index] < sampleMin) sampleMin = anatomy[index];
+    const empty = (Number.isFinite(sampleMin) ? sampleMin : 0) - 4000;
+    const gate = 0.08 + (1 - vesselSensitivity / 100) * 0.72;
+    const strength = Math.max(0, Math.min(1, vesselOpacity / 100));
+    const span = Math.max(0.001, 1 - gate);
+    const display = new Float32Array(anatomy.length);
+    for (let index = 0; index < anatomy.length; index += 1) {
+      const emphasis = vessel[index] <= gate ? 0 : (vessel[index] - gate) / span;
+      if (strength <= 0 || emphasis <= 0) display[index] = empty;
+      else {
+        display[index] = anatomy[index];
+        above += 1;
+      }
+    }
+    console.info('[vessel] selective display', {
+      dims: vesselVolume.dims,
+      voxels: vessel.length,
+      vesselMin: low,
+      vesselMax: high,
+      vesselMean: sum / vessel.length,
+      gate,
+      strength,
+      keptFraction: above / vessel.length,
+      mode: vesselMode,
+      anatomyOpacity: vesselAnatomyOpacity,
+    });
+    const image = vtkImageData.newInstance();
+    image.setDimensions(vesselVolume.dims[0], vesselVolume.dims[1], vesselVolume.dims[2]);
+    image.setSpacing(vesselVolume.spacing[0], vesselVolume.spacing[1], vesselVolume.spacing[2]);
+    image.setOrigin(...(current.image.getOrigin?.() || [0, 0, 0]));
+    image.getPointData().setScalars(vtkDataArray.newInstance({
+      name: 'SelectiveAnatomy',
+      values: display,
+      numberOfComponents: 1,
+    }));
+    current.overlayMapper.setInputData(image);
+    current.overlayMapper.setSampleDistance(Math.min(...vesselVolume.spacing) || 1);
+    image.modified();
+    current.overlayMapper.modified();
+    current.overlay.modified();
+    const ctLike = hu || (current.range?.min ?? 0) < -200;
+    applyTransfer(current.overlay.getProperty(), current.overlayColor, current.overlayOpacity, preset, ctLike, current.range, vesselVolume.spacing, false);
+    const property = current.overlay.getProperty();
+    if (property.setUseGradientOpacity) property.setUseGradientOpacity(0, false);
+    property.setIndependentComponents(false);
+    const opacity = current.overlayOpacity;
+    const nodes = [];
+    const node = [0, 0, 0, 0];
+    for (let index = 0; index < opacity.getSize(); index += 1) {
+      opacity.getNodeValue(index, node);
+      nodes.push([node[0], node[1] * strength, node[2], node[3]]);
+    }
+    opacity.removeAllPoints();
+    opacity.addPoint(empty, 0);
+    opacity.addPoint(empty + 1, 0);
+    nodes.forEach(([x, y, midpoint, sharpness]) => opacity.addPointLong(x, y, midpoint, sharpness));
+    const anatomyScale = vesselMode === 'both' ? vesselAnatomyOpacity / 100 : 0;
+    current.overlay.setVisibility(strength > 0 && above > 0);
+    current.actor.setVisibility(anatomyScale > 0.001);
+    writeAnatomyOpacity(current, anatomyScale > 0.001 ? anatomyScale : 0);
+    current.actor.modified();
+    const redraw = () => current.view.getRenderWindow().render();
+    redraw();
+    requestAnimationFrame(redraw);
+  }, [vesselVolume, vesselMode, vesselOpacity, vesselSensitivity, vesselAnatomyOpacity, preset, hu, volumeEpoch]);
+
+  useEffect(() => {
+    const current = scene.current;
     if (!current) return undefined;
     const controller = new AbortController();
     let cancelled = false;
@@ -627,6 +757,7 @@ export default function MedicalVolume3DViewer({
         current.spacing = payload.spacing;
         current.dims = payload.dims;
         current.image = image;
+        setVolumeEpoch((value) => value + 1);
         current.quality = quality;
         current.surfaceReady = false;
         const extent = Math.min(...payload.spacing) * 1.4;
@@ -644,6 +775,7 @@ export default function MedicalVolume3DViewer({
           payload.spacing,
           true,
         );
+        current.baseOpacity = null;
         const saved = cameraRef.current;
         if (saved) {
           const camera = current.renderer.getActiveCamera();
@@ -669,6 +801,7 @@ export default function MedicalVolume3DViewer({
           setHuOpacity(shared.opacity ?? 55);
           setThresholdOn(true);
           setHuVisible(true);
+          paintThreshold(shared.low, shared.high, shared.color, shared.opacity ?? 55);
         } else if (!hu) {
           const mid = intensityPresetRange('mid', payload.range);
           if (mid) {
@@ -688,6 +821,8 @@ export default function MedicalVolume3DViewer({
           if (!scene.current) return;
           scene.current.view.resize();
           if (!saved) scene.current.renderer.resetCamera();
+          const active = externalRef.current;
+          if (active) paintThreshold(active.low, active.high, active.color, active.opacity ?? 55);
           scene.current.view.getRenderWindow().render();
         });
       })
@@ -868,6 +1003,7 @@ export default function MedicalVolume3DViewer({
           nextSpacing,
           true,
         );
+        current.baseOpacity = null;
         const step = Math.min(...(nextSpacing || [1]).map((value) => (Number.isFinite(value) && value > 0 ? value : 1)));
         current.actor.getProperty().setScalarOpacityUnitDistance(0, step * Math.max(0.6, 1.5 - opacity / 100));
       }
@@ -880,6 +1016,11 @@ export default function MedicalVolume3DViewer({
 
   function restorePresetTransfer(name = volumeFilter) {
     applyVolumeLook(name);
+  }
+
+  function updateVolumeFilter(next) {
+    setVolumeFilter(next);
+    applyVolumeLook(next);
   }
 
   function ensureSurface(contourValue) {
@@ -910,68 +1051,49 @@ export default function MedicalVolume3DViewer({
     current.surfaceReady = true;
   }
 
-  function paintThreshold(low, high, colorName, opacityPct, rebuildSurface = false) {
+  function paintThreshold(low, high, _colorName, opacityPct) {
     const current = scene.current;
     const scalars = current?.image?.getPointData()?.getScalars()?.getData();
     if (!current || !scalars) return;
-    const isolated = Boolean(externalRef.current?.isolate || isolate);
-    current.actor.setVisibility(!isolated);
-    if (!isolated) {
-      const step = Math.min(...(current.spacing || [1]));
-      current.actor.getProperty().setScalarOpacityUnitDistance(0, step * 36);
-    }
-    const rgb = THRESHOLD_COLORS[colorName] || THRESHOLD_COLORS.red;
-    const property = current.surface.getProperty();
-    property.setColor(...rgb);
-    property.setOpacity(opacityPct <= 0 ? 0 : opacityPct / 100);
-    property.setAmbient(0.2);
-    property.setDiffuse(0.75);
-    property.setSpecular(0.3);
-    property.setSpecularPower(16);
-    const { mask, count: matched } = thresholdMask(scalars, low, high);
-    const count = largestOnlyRef.current ? keepLargestComponent(mask, current.dims, current.spacing) : matched;
-    if (!count) {
-      current.overlay.setVisibility(false);
-      current.surface.setVisibility(false);
-      current.surfaceReady = false;
-      current.thresholdOn = false;
+    const matched = thresholdMask(scalars, low, high).count;
+    current.overlay?.setVisibility(false);
+    current.surface?.setVisibility(false);
+    if (!matched) {
+      current.thresholdOn = true;
+      current.actor.setVisibility(true);
+      current.opacityFn.removeAllPoints();
+      current.opacityFn.addPoint(low - 1, 0);
+      current.opacityFn.addPoint(high + 1, 0);
+      current.actor.getProperty().modified();
       return;
     }
     current.thresholdOn = true;
-    const maskImage = vtkImageData.newInstance();
-    maskImage.setDimensions(...current.dims);
-    maskImage.setSpacing(...current.spacing);
-    maskImage.setOrigin(...(current.image.getOrigin?.() || [0, 0, 0]));
-    maskImage.getPointData().setScalars(vtkDataArray.newInstance({
-      name: 'ThresholdMask',
-      values: Float32Array.from(mask),
-      numberOfComponents: 1,
-    }));
-    current.overlayMapper.setInputData(maskImage);
-    if (current.overlayMapper.setBlendModeToComposite) current.overlayMapper.setBlendModeToComposite();
-    if (current.overlayMapper.setAutoAdjustSampleDistance) current.overlayMapper.setAutoAdjustSampleDistance(false);
-    const step = Math.min(...(current.spacing || [1]));
-    current.overlayMapper.setSampleDistance(step);
-    current.surfaceReady = true;
-    applyThresholdTransfer(
-      current.overlay.getProperty(),
-      current.overlayColor,
-      current.overlayOpacity,
-      colorName,
-      opacityPct,
-      current.spacing,
-      current.dims,
-    );
-    current.overlay.setVisibility(opacityPct > 0 && current.surfaceReady);
-    if (surfaceOnRef.current) {
-      current.cubes.setInputData(maskImage);
-      current.cubes.setContourValue(0.5);
-      current.surface.getProperty().setColor(...rgb);
-      current.surface.getProperty().setOpacity(Math.max(0.2, opacityPct / 100));
-      current.surface.setVisibility(true);
-    } else {
-      current.surface.setVisibility(false);
-    }
+    current.actor.setVisibility(true);
+    const property = current.actor.getProperty();
+    const peak = opacityPct <= 0 ? 0.35 : Math.min(0.9, 0.35 + opacityPct / 200);
+    const span = Math.max(high - low, 1);
+    current.color.removeAllPoints();
+    current.opacityFn.removeAllPoints();
+    current.color.addRGBPoint(low, 0.15, 0.15, 0.15);
+    current.color.addRGBPoint(low + span * 0.5, 0.62, 0.62, 0.62);
+    current.color.addRGBPoint(high, 1, 1, 1);
+    // Keep the zero points a full HU outside the range. A tiny epsilon is merged
+    // by VTK and the visible points disappear.
+    current.opacityFn.addPoint(low - 1, 0);
+    current.opacityFn.addPoint(low, peak);
+    current.opacityFn.addPoint(high, peak);
+    current.opacityFn.addPoint(high + 1, 0);
+    if (property.setUseGradientOpacity) property.setUseGradientOpacity(0, false);
+    if (property.setInterpolationTypeToNearest) property.setInterpolationTypeToNearest();
+    property.setShade(true);
+    property.setAmbient(0.35);
+    property.setDiffuse(0.7);
+    const step = Math.min(...(current.spacing || [1]).map((value) => (Number.isFinite(value) && value > 0 ? value : 1)));
+    property.setScalarOpacityUnitDistance(0, step * 4);
+    current.color.modified();
+    current.opacityFn.modified();
+    property.modified();
+    current.mapper?.modified();
   }
 
   function updateOpacity(value) {
@@ -998,6 +1120,7 @@ export default function MedicalVolume3DViewer({
     if (!scene.current) return;
     const ctLike = hu || (scene.current.range?.min ?? 0) < -200;
     applyTransfer(scene.current.actor.getProperty(), scene.current.color, scene.current.opacityFn, name, ctLike, scene.current.range, scene.current.spacing, true);
+    scene.current.baseOpacity = null;
     const shared = externalRef.current;
     if (shared) paintThreshold(shared.low, shared.high, shared.color, shared.opacity ?? huOpacity, false);
     else if (thresholdOn && huVisible) paintThreshold(Number(huMin), Number(huMax), huColor, huOpacity, false);
@@ -1055,12 +1178,14 @@ export default function MedicalVolume3DViewer({
     const current = scene.current;
     if (!current?.image || !current.overlay) return;
     if (!externalThreshold) {
-      if (current.overlay.getVisibility() || current.surface.getVisibility()) {
+      if (current.thresholdOn || current.overlay.getVisibility() || current.surface.getVisibility()) {
         current.overlay.setVisibility(false);
         current.surface.setVisibility(false);
         current.actor.setVisibility(true);
-        applyTransfer(current.actor.getProperty(), current.color, current.opacityFn, preset, hu || (current.range?.min ?? 0) < -200, current.range, current.spacing, true);
+        current.thresholdOn = false;
+        restorePresetTransfer();
         current.view.getRenderWindow().render();
+        setThresholdOn(false);
       }
       return;
     }
@@ -1271,7 +1396,7 @@ export default function MedicalVolume3DViewer({
           )}
           {hu && (
             <p className="imaging-note">
-              Clinical volume looks from Asclepios (Bones, Soft Skin, Airways, MIP…). Threshold Apply still works as an exact HU mask.
+              Clinical volume looks from Asclepios (Bones, Soft Skin, Airways, MIP…). HU thresholding keeps the original grayscale scalars and hides values outside the range.
             </p>
           )}
         <label>Quality
@@ -1287,12 +1412,17 @@ export default function MedicalVolume3DViewer({
         </div>
 
         <div className="imaging-panel__section">
-          <h3>Threshold</h3>
+          <h3>{hu ? 'HU thresholding' : 'Intensity thresholding'}</h3>
           <form className="imaging-stack" onSubmit={applyThreshold}>
             <label className="imaging-check">
-              <input type="checkbox" checked={huVisible} onChange={(event) => toggleOverlay(event.target.checked)} />
-              Show overlay
+              <input type="checkbox" checked={huVisible && thresholdOn} onChange={(event) => toggleOverlay(event.target.checked)} />
+              {hu ? 'Enable HU thresholding' : 'Enable intensity thresholding'}
             </label>
+            <p className="imaging-note">
+              {hu
+                ? 'The volume keeps its CT grayscale. Voxels outside the range are transparent. Clipping stays independent.'
+                : 'MRI values are native signal, not Hounsfield units.'}
+            </p>
             {hu ? (
               <>
                 <label>Material / tissue
@@ -1391,44 +1521,17 @@ export default function MedicalVolume3DViewer({
                 />
               </label>
             </div>
-            <label>Color
-              <select value={huColor} onChange={(event) => updateThresholdColor(event.target.value)}>
-                <option value="red">Red</option>
-                <option value="green">Green</option>
-                <option value="blue">Blue</option>
-                <option value="yellow">Yellow</option>
-              </select>
-            </label>
-            <label>Overlay opacity {huOpacity}%
+            <label>Visible density {huOpacity}%
               <input type="range" min="0" max="100" value={huOpacity} onChange={(event) => updateThresholdOpacity(Number(event.target.value))} />
             </label>
             <div className="imaging-actions">
-              <label className="imaging-check"><input type="checkbox" checked={Boolean(externalThreshold?.isolate) || isolate} onChange={(event) => {
-                const checked = event.target.checked;
-                setIsolate(checked);
-                const low = Number(huMin);
-                const high = Number(huMax);
-                if (onCommitThreshold && Number.isFinite(low) && Number.isFinite(high) && thresholdOn) {
-                  onCommitThreshold({ low, high, color: huColor, opacity: huOpacity, isolate: checked });
-                }
-              }} /> Isolate range</label>
-              <label className="imaging-check"><input type="checkbox" checked={largestOnly} onChange={(event) => {
-                largestOnlyRef.current = event.target.checked;
-                setLargestOnly(event.target.checked);
-                const low = Number(huMin);
-                const high = Number(huMax);
-                if (thresholdOn && huVisible && Number.isFinite(low) && Number.isFinite(high)) {
-                  paintThreshold(low, high, huColor, huOpacity);
-                  render();
-                }
-              }} /> Largest piece only</label>
               <button type="submit" className="btn-control-secondary">Apply</button>
-              <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Clear</button>
+              <button type="button" className="btn-control-secondary" onClick={clearThreshold}>Reset</button>
             </div>
             {huError && <p className="imaging-note imaging-note--error">{huError}</p>}
             {thresholdOn && (
               <p className="imaging-note">
-                Colored voxels are inside {huMin}–{huMax} {unitLabel}, the same inclusive range as the 2D slice.
+                Grayscale voxels inside {huMin}–{huMax} {unitLabel} stay visible. Values outside that range are hidden. This is the same range as the 2D slice.
               </p>
             )}
           </form>

@@ -34,7 +34,7 @@ describe('AiAnalysisPanel access states', () => {
     });
 
     render(<AiAnalysisPanel slide={{ id: 1 }} />);
-    expect(await screen.findByLabelText('Select permitted AI feature')).toBeInTheDocument();
+    expect(await screen.findByText('HoVer-Net')).toBeInTheDocument();
     expect(screen.getByText('Nuclei detection and classification.')).toBeInTheDocument();
   });
 
