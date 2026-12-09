@@ -309,12 +309,6 @@ export default function AiAnalysisPanel({
     aiSubscriptionService.entitlements(controller.signal)
       .then((data) => {
         setEntitlements(data);
-        const available = (data?.features || []).filter((feature) => (
-          feature.feature_code !== 'NEUROMRI_SLICE_CLASSIFICATION'
-          && feature.feature_code !== 'TOTALSEGMENTATOR'
-          && feature.feature_code !== 'XRAY_CHEST_ANALYSIS'
-          && feature.is_entitled && feature.is_active && feature.is_implemented && feature.user_enabled
-        ));
         const available = (data?.features || []).filter(isPathologyViewerFeature);
         setSelectedFeatureCode((current) => available.some((feature) => feature.feature_code === current)
           ? current : (available[0]?.feature_code || ''));

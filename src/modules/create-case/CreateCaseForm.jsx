@@ -3,10 +3,20 @@ import { CloudUpload, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import PatientPicker from '../../components/PatientPicker/PatientPicker';
 import { caseService } from '../../services/caseService';
+import { useAuth } from '../auth/AuthProvider';
 import './CreateCaseForm.css';
 
 function formatFileSize(bytes) {
   return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
+}
+
+function formatDeviceDateTime(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(date);
 }
 
 export default function CreateCaseForm({
@@ -19,10 +29,13 @@ export default function CreateCaseForm({
   reviewersError,
   availableReviewers,
 }) {
+  const { user } = useAuth();
   const fileInput = useRef(null);
   const [files, setFiles] = useState([]);
   const [generatedCaseId, setGeneratedCaseId] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [deviceNow, setDeviceNow] = useState(() => formatDeviceDateTime());
+  const createdBy = user?.display_name || user?.username || 'Not signed in';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +45,11 @@ export default function CreateCaseForm({
         if (error.name !== 'AbortError') setGeneratedCaseId('');
       });
     return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setDeviceNow(formatDeviceDateTime()), 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const addFiles = (incoming) => {
@@ -77,9 +95,14 @@ export default function CreateCaseForm({
                 ))}
               </select>
             </label>
-          
-            <label className="create-case-page__row"><span>New Field</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="First slide label" /></label>
-            <label className="create-case-page__row"><span>New Field</span><input name="specimen_description" placeholder="Optional specimen details" aria-label="Specimen description" /></label>
+            <div className="create-case-page__row">
+              <span>Created by</span>
+              <output>{createdBy}</output>
+            </div>
+            <div className="create-case-page__row">
+              <span>Created at</span>
+              <time dateTime={new Date().toISOString()}>{deviceNow}</time>
+            </div>
           </div>
           <div className="create-case-page__actions">
             <Link className="create-case-page__cancel" to="/case-library">Cancel</Link>

@@ -351,6 +351,15 @@ export default function App() {
     return true;
   };
 
+  async function abortCreatedCase(casePk) {
+    if (!casePk) return;
+    try {
+      await apiFetch(`${API}/api/cases/${casePk}/abort-create`, { method: 'DELETE' });
+    } catch {
+      /* best-effort cleanup; create error is already shown */
+    }
+  }
+
   async function createCase(event, selectedFiles = []) {
     event.preventDefault();
     if (busy) return;
@@ -363,56 +372,56 @@ export default function App() {
     if (files.some((file) => !validateFile(file))) return;
     setBusy(true);
     toast(files.length ? 'Creating case and uploading slides…' : 'Creating empty case…');
+    let createdCasePk = null;
     try {
       const caseForm = new FormData(form);
       caseForm.delete('image');
       caseForm.set('case_id', caseId);
+      const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name) || !file.name.includes('.'));
+      const pathology = files.filter((file) => !medical.includes(file));
+      // Attach the first pathology file to create so a duplicate rolls back the case server-side.
+      if (pathology[0]) caseForm.set('image', pathology[0]);
       const response = await apiFetch(`${API}/api/cases`, { method: 'POST', body: caseForm });
       let data = await response.json().catch(() => ({}));
       if (response.status === 409) {
-        const existing = await apiFetch(`${API}/api/cases?search=${encodeURIComponent(caseId)}&limit=25`);
-        const existingBody = await existing.json().catch(() => ({}));
-        const match = (existingBody.items || existingBody || []).find((item) => item.case_id === caseId);
-        if (!existing.ok || !match) throw new Error(apiErrorMessage(data.detail, 'Case ID already exists'));
-        data = match;
-      } else if (!response.ok) {
+        throw new Error(apiErrorMessage(data.detail, 'Case or slide already exists'));
+      }
+      if (!response.ok) {
         throw new Error(apiErrorMessage(data.detail, 'Could not create case'));
       }
+      createdCasePk = data.id;
       if (reviewer) {
         const reviewerResponse = await apiFetch(`${API}/api/cases/${data.id}/reviewer`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewer }),
         });
         const reviewerData = await reviewerResponse.json().catch(() => ({}));
-        if (!reviewerResponse.ok) throw new Error(apiErrorMessage(reviewerData.detail, 'Case created, but doctor assignment failed'));
+        if (!reviewerResponse.ok) {
+          await abortCreatedCase(createdCasePk);
+          throw new Error(apiErrorMessage(reviewerData.detail, 'Doctor assignment failed; case was not kept'));
+        }
       }
-      const uploadErrors = [];
-      const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name) || !file.name.includes('.'));
-      const pathology = files.filter((file) => !medical.includes(file));
       if (medical.length) {
         const imagingForm = new FormData();
         medical.forEach((file) => imagingForm.append('files', file));
         imagingForm.append('label', form.elements.slide_label?.value || 'Imaging');
-        try {
-          const imagingResponse = await apiFetch(`${API}/api/cases/${data.id}/imaging`, { method: 'POST', body: imagingForm });
-          const imagingData = await imagingResponse.json().catch(() => ({}));
-          if (!imagingResponse.ok && !(imagingResponse.status === 409 && data.id && String(imagingData.detail || '').includes(data.case_id || caseId))) {
-            throw new Error(apiErrorMessage(imagingData.detail, 'Imaging upload failed'));
-          }
-        } catch (error) {
-          uploadErrors.push(error.message);
+        const imagingResponse = await apiFetch(`${API}/api/cases/${data.id}/imaging`, { method: 'POST', body: imagingForm });
+        const imagingData = await imagingResponse.json().catch(() => ({}));
+        if (!imagingResponse.ok) {
+          await abortCreatedCase(createdCasePk);
+          throw new Error(apiErrorMessage(imagingData.detail, 'Imaging upload failed; case was not created'));
         }
       }
-      for (const [index, file] of pathology.entries()) {
+      for (const [index, file] of pathology.slice(pathology[0] ? 1 : 0).entries()) {
         const slideForm = new FormData();
         slideForm.append('image', file);
-        slideForm.append('label', index === 0 ? (form.elements.slide_label.value || 'Slide 1') : `Slide ${index + 1}`);
+        const slideNumber = (pathology[0] ? index + 2 : index + 1);
+        slideForm.append('label', slideNumber === 1 ? (form.elements.slide_label.value || 'Slide 1') : `Slide ${slideNumber}`);
         slideForm.append('specimen_description', form.elements.specimen_description.value || '');
-        try {
-          const slideResponse = await apiFetch(`${API}/api/cases/${data.id}/slides`, { method: 'POST', body: slideForm });
-          const slideData = await slideResponse.json().catch(() => ({}));
-          if (!slideResponse.ok) throw new Error(apiErrorMessage(slideData.detail, 'Upload failed'));
-        } catch (error) {
-          uploadErrors.push(`${file.name}: ${error.message}`);
+        const slideResponse = await apiFetch(`${API}/api/cases/${data.id}/slides`, { method: 'POST', body: slideForm });
+        const slideData = await slideResponse.json().catch(() => ({}));
+        if (!slideResponse.ok) {
+          await abortCreatedCase(createdCasePk);
+          throw new Error(apiErrorMessage(slideData.detail, `${file.name}: upload failed; case was not created`));
         }
       }
       let linkWarning = '';
@@ -421,14 +430,15 @@ export default function App() {
       } catch (linkError) {
         linkWarning = linkError.message || 'patient link failed';
       }
+      const createdAtLocal = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date());
+      const createdBy = data.created_by || user?.display_name || user?.username || 'Unknown';
       form.reset();
       setSelectedPatient(null);
       setShowCreateCase(false);
-      navigate(`/cases?case=${data.id}`, { replace: true });
+      navigate(`/case-library/${data.id}`, { replace: true });
       notifyClinicalDataChanged({ type: 'case-created', caseId: data.id });
-      if (uploadErrors.length) toast.error(`Case ${data.case_id} was created. Image upload did not finish: ${uploadErrors.join('; ')}. Open the case and upload the files again.`);
-      else if (linkWarning) toast.error(`Case ${data.case_id} was created, but the patient link did not finish: ${linkWarning}`);
-      else toast.success(`Case “${data.case_id}” created.`);
+      if (linkWarning) toast.error(`Case ${data.case_id} was created, but the patient link did not finish: ${linkWarning}`);
+      else toast.success(`Case “${data.case_id}” created by ${createdBy} at ${createdAtLocal}.`);
     } catch (error) {
       toast.error(error.message);
     } finally {

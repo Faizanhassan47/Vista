@@ -58,6 +58,7 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
     else setFeature(isCt ? 'totalseg' : 'neuromri');
   }, [slide?.id, isCt, modality]);
   if (!meta) return null;
+  const isXray = modality === 'CR' || modality === 'DX';
   const showModel = isMr;
   const scores = result?.class_scores ? Object.entries(result.class_scores).sort((a, b) => b[1] - a[1]) : [];
   return (
@@ -89,6 +90,7 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
           <div className="ai-feature-selector">
             <p className="ai-feature-selector__label">AI features on this study</p>
             <div className="ai-feature-list">
+              {!isXray && (
               <div className={`ai-feature-list__item${feature === 'neuromri' ? ' is-selected' : ''}`}>
                 <div>
                   <strong>NeuroMRI EfficientNet-B0</strong>
@@ -99,6 +101,7 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
                   <button type="button" aria-pressed={feature === 'neuromri'} onClick={() => setFeature('neuromri')}>{feature === 'neuromri' ? 'Selected' : 'Use'}</button>
                 </div>
               </div>
+              )}
               <div className={`ai-feature-list__item${feature === 'xray' ? ' is-selected' : ''}`}>
                 <div>
                   <strong>TorchXRayVision DenseNet-121</strong>
@@ -109,6 +112,7 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
                   <button type="button" aria-pressed={feature === 'xray'} onClick={() => setFeature('xray')}>{feature === 'xray' ? 'Selected' : 'Use'}</button>
                 </div>
               </div>
+              {!isXray && (
               <div className={`ai-feature-list__item${feature === 'totalseg' ? ' is-selected' : ''}`}>
                 <div>
                   <strong>TotalSegmentator</strong>
@@ -119,6 +123,7 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
                   <button type="button" aria-pressed={feature === 'totalseg'} onClick={() => setFeature('totalseg')}>{feature === 'totalseg' ? 'Selected' : 'Use'}</button>
                 </div>
               </div>
+              )}
             </div>
             <p className="ai-feature-selector__description">Choose one model. Scores and masks are research outputs, not a diagnosis.</p>
           </div>
@@ -206,7 +211,6 @@ function NeuroMriPanel({ slide, meta, viewMode, plane, index, mprCursor, result,
   );
 }
 
-export default function RadiologyViewer({ slide, onError }) {
 export default function RadiologyViewer({ slide, onError, activePanel = 'findings' }) {
   const shellRef = useRef(null);
   const stageRef = useRef(null);

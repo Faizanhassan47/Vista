@@ -1,4 +1,4 @@
-import { Activity, Microscope, ScanSearch, ShieldCheck, Sparkles } from 'lucide-react';
+import { Activity, Microscope, ScanSearch, ShieldCheck, Sparkles, Stethoscope } from 'lucide-react';
 
 /** Retired integrations stay in the DB for history but must not appear in catalog or viewers. */
 export const RETIRED_AI_FEATURE_CODES = new Set(['TISSUE_SEGMENTATION']);
@@ -8,6 +8,7 @@ export const AI_LISTING = [
   { code: 'TUMOR_DETECTION', name: 'Tumor Detection', route: null, icon: ScanSearch, category: 'Region detection', summary: 'Highlights candidate regions that may contain tumor for focused pathologist inspection.', purpose: 'Screens tissue regions and marks areas whose visual patterns warrant closer professional review.', value: 'Helps prioritize large slides and supports a systematic review without replacing diagnostic judgment.', outputs: ['Candidate regions', 'Visual heatmap', 'Review priorities'] },
   { code: 'MITOTIC_DETECTION', name: 'Mitotic Figure Detection', route: null, icon: Sparkles, category: 'Cell analysis', summary: 'Identifies candidate mitotic figures for confirmation during microscopic assessment.', purpose: 'Detects cell appearances associated with mitosis and presents candidates for pathologist verification.', value: 'Supports efficient mitotic assessment while keeping final classification with the pathologist.', outputs: ['Candidate markers', 'Region counts', 'Review queue'] },
   { code: 'IMAGE_QC', name: 'AI Slide Quality Control', route: null, icon: ShieldCheck, category: 'Quality control', summary: 'Checks digitized slides for technical quality issues before clinical review.', purpose: 'Assesses focus, blur, folds, artifacts, and other image conditions that may affect interpretation.', value: 'Surfaces scanning problems earlier, reducing avoidable review delays and unnecessary repeat handling.', outputs: ['Quality status', 'Issue locations', 'Rescan guidance'] },
+  { code: 'XRAY_CHEST_ANALYSIS', name: 'TorchXRayVision DenseNet-121', route: null, icon: Stethoscope, category: 'Radiology', summary: 'Scores one chest radiograph with densenet121-res224-all (18 findings).', purpose: 'Runs research-only chest X-ray scoring on PNG, JPG, or uncompressed CR/DX MONOCHROME2 DICOM.', value: 'Provides structured finding scores for review in the radiology / picture workspace. Not a diagnosis.', outputs: ['18 scores', 'Research use only'] },
 ];
 
 export function isCatalogCardRemoved(feature) {
@@ -26,7 +27,7 @@ export const AI_WORKSPACES = [
   { id: 'radiology', label: 'Radiology viewer (DICOM / NIfTI)' },
 ];
 
-const RADIOLOGY_ONLY_CODES = new Set(['NEUROMRI_SLICE_CLASSIFICATION', 'TOTALSEGMENTATOR']);
+const RADIOLOGY_ONLY_CODES = new Set(['NEUROMRI_SLICE_CLASSIFICATION', 'TOTALSEGMENTATOR', 'XRAY_CHEST_ANALYSIS']);
 
 export function featureWorkspaces(feature) {
   if (Array.isArray(feature?.catalog_workspaces) && feature.catalog_workspaces.length) {

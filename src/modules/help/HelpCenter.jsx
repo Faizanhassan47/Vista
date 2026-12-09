@@ -12,7 +12,7 @@ const SECTIONS = [
   },
   {
     title: 'Radiology viewer',
-    body: 'DICOM stacks and NIfTI volumes open in 2D, MPR, or 3D. Findings controls window/level and thresholds. AI insights lists radiology-workspace models (NeuroMRI, TotalSegmentator). 3D settings live in the on-canvas dropdown.',
+    body: 'DICOM stacks and NIfTI volumes open in 2D, MPR, or 3D. Findings controls window/level and thresholds. AI insights lists radiology-workspace models (NeuroMRI, TotalSegmentator, TorchXRayVision on CR/DX or PNG/JPG). 3D settings live in the on-canvas dropdown.',
   },
   {
     title: 'AI workspace visibility',

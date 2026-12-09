@@ -87,7 +87,8 @@
 
 .create-case-page__row > input,
 .create-case-page__row > select,
-.create-case-page__row > output {
+.create-case-page__row > output,
+.create-case-page__row > time {
   display: flex;
   align-items: center;
   width: 100%;

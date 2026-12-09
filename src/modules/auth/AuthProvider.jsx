@@ -4,6 +4,11 @@ import { API_BASE_URL } from '../../config';
 import { apiFetch } from '../../api';
 import { AuthContext } from './AuthContext';
 
+function clearClientAuthCookies() {
+  // csrf_token is readable; access_token is HttpOnly and cleared by the server.
+  document.cookie = 'csrf_token=; Max-Age=0; path=/';
+}
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -17,11 +22,13 @@ export const AuthProvider = ({ children }) => {
       if (res.ok) {
         const data = await res.json();
         setUser(data);
-      } else {
-        setUser(null);
+        return true;
       }
+      setUser(null);
+      return false;
     } catch {
       setUser(null);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -31,13 +38,16 @@ export const AuthProvider = ({ children }) => {
     let mounted = true;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 12000);
+
+    // On reload, revalidate the session. /auth/me rotates access + CSRF cookies.
+    setSessionExpired(false);
     apiFetch(`${API_BASE_URL}/api/auth/me`, { signal: controller.signal })
       .then(async (res) => {
         if (!mounted) return;
         if (res.ok) {
           const data = await res.json();
           if (mounted) setUser(data);
-        } else {
+        } else if (mounted) {
           setUser(null);
         }
       })
@@ -49,11 +59,15 @@ export const AuthProvider = ({ children }) => {
         if (mounted) setLoading(false);
       });
 
-    const clearUser = () => {
+    const clearUser = (event) => {
+      // Ignore the expected unauthenticated /me probe during boot or right after login.
+      const url = event?.detail?.url || '';
+      if (url.includes('/api/auth/me') && !userRef.current) return;
       if (userRef.current) {
         setSessionExpired(true);
         toast.error('Session expired — please sign in again', { id: 'session-expired' });
       }
+      clearClientAuthCookies();
       setUser(null);
     };
     window.addEventListener('auth:unauthorized', clearUser);
@@ -74,21 +88,25 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: formData,
     });
-    
+
     if (res.ok) {
       setSessionExpired(false);
-      await checkAuth();
+      const ok = await checkAuth();
+      if (!ok) return { success: false, message: 'Signed in, but the session could not be established' };
       return { success: true };
-    } else {
-      const data = await res.json();
-      return { success: false, message: data.detail || 'Login failed' };
     }
+    const data = await res.json().catch(() => ({}));
+    return { success: false, message: data.detail || 'Login failed' };
   };
 
   const logout = async () => {
-    await apiFetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
-    setSessionExpired(false);
-    setUser(null);
+    try {
+      await apiFetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
+    } finally {
+      clearClientAuthCookies();
+      setSessionExpired(false);
+      setUser(null);
+    }
   };
 
   return (
@@ -99,4 +117,3 @@ export const AuthProvider = ({ children }) => {
 };
 
 export { useAuth } from './useAuth';
-
