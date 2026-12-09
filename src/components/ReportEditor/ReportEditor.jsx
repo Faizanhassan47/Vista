@@ -7,6 +7,8 @@ import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import Modal from '../Modal/Modal';
 import { reportService } from '../../services/reportService';
 import Tabs from '../Tabs/Tabs';
+import { useAuth } from '../../modules/auth/AuthProvider';
+import { canWriteClinicalRecord } from '../../config/roles';
 
 function Field({ label, children }) {
   return <label className="field-group"><span className="field-label">{label}</span>{children}</label>;
@@ -24,11 +26,13 @@ const SURGICAL_PATHOLOGY_TEMPLATE = {
 };
 
 export default function ReportEditor({ selectedCase, selectSlide, setMessage, onReportFinalized }) {
+  const { user } = useAuth();
+  const canEdit = canWriteClinicalRecord(user?.role);
   const [isDirty, setIsDirty] = useState(false);
   const [reports, setReports] = useState([]);
   const [currentDraft, setCurrentDraft] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState('edit');
+  const [activeTab, setActiveTab] = useState(canEdit ? 'edit' : 'preview');
   const [confirmFinalize, setConfirmFinalize] = useState(false);
   const [annotationsBySlide, setAnnotationsBySlide] = useState({});
   const [templateVersion, setTemplateVersion] = useState(0);
@@ -196,7 +200,7 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
   return <section className="report-panel" aria-labelledby="report-heading">
     <header className="report-header">
       <div className="report-heading"><FileText size={18} /><div><h3 id="report-heading">Case report</h3><p>Draft, review and finalize the case record.</p></div></div>
-      {!currentDraft && <button type="button" className="btn-primary" onClick={createDraft} disabled={busy}><Plus size={16} /> New draft</button>}
+      {!currentDraft && canEdit && <button type="button" className="btn-primary" onClick={createDraft} disabled={busy}><Plus size={16} /> New draft</button>}
     </header>
 
     <Tabs
@@ -204,14 +208,14 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
       ariaLabel="Report sections"
       value={activeTab}
       onChange={setActiveTab}
-      items={['edit', 'preview', 'versions'].map((tab) => ({
+      items={(canEdit ? ['edit', 'preview', 'versions'] : ['preview', 'versions']).map((tab) => ({
         value: tab,
         label: tab[0].toUpperCase() + tab.slice(1),
         disabled: tab !== 'versions' && !activeReport,
       }))}
     />
 
-    {activeTab === 'edit' && currentDraft && <form key={`${currentDraft.id}-${templateVersion}-${aiDraftVersion}`} className="report-form" onSubmit={handleUpdate} onChange={() => setIsDirty(true)}>
+    {canEdit && activeTab === 'edit' && currentDraft && <form key={`${currentDraft.id}-${templateVersion}-${aiDraftVersion}`} className="report-form" onSubmit={handleUpdate} onChange={() => setIsDirty(true)}>
       <div className="report-template-bar">
         <div><span className="field-label">Report template</span><strong>{SURGICAL_PATHOLOGY_TEMPLATE.name}</strong><p>Standard structured template for clinical pathology reports.</p></div>
         <button type="button" className="btn-control-secondary" onClick={applyTemplate}>Apply template</button>
@@ -246,7 +250,8 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
         <button type="button" className="btn-success" onClick={() => setConfirmFinalize(true)} disabled={busy || isDirty}><CheckCircle2 size={16} /> Finalize</button></footer>
     </form>}
 
-    {activeTab === 'edit' && !currentDraft && <div className="report-empty-state"><FileText size={28} /><h4>No draft report</h4><p>Create a draft to begin documenting this case.</p></div>}
+    {canEdit && activeTab === 'edit' && !currentDraft && <div className="report-empty-state"><FileText size={28} /><h4>No draft report</h4><p>Create a draft to begin documenting this case.</p></div>}
+    {!canEdit && !activeReport && activeTab === 'preview' && <div className="report-empty-state"><FileText size={28} /><h4>No report</h4><p>A pathologist prepares the report for this case.</p></div>}
 
     {activeTab === 'preview' && activeReport && <article className="report-preview report-preview--surgical">
       <header><p>Digital Pathology</p><h2>Pathology report</h2><span>Case {selectedCase.case_id} · Version {activeReport.version} · {activeReport.status}</span></header>

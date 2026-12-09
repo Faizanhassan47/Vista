@@ -11,7 +11,7 @@ import { grandqcService } from '../../services/grandqcService';
 import GrandQCOverlay, { qcClass } from './GrandQCOverlay';
 import { getAnnotationHoverMeasurements, getAnnotationMeasurements } from './annotationMeasurements';
 import { useAuth } from '../../modules/auth/AuthProvider';
-import { SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE } from '../../config/roles';
+import { SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE, canWriteClinicalRecord } from '../../config/roles';
 import AiAnalysisPanel, { PANNUKE_CLASSES } from './AiAnalysisPanel';
 import ViewerToolbar from './ViewerToolbar';
 import ViewerDisplaySettings from './ViewerDisplaySettings';
@@ -1214,6 +1214,7 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
     measurementSource: 'AI-generated region',
   });
   const canCalibrate = ['Laboratory Manager', SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE].includes(user?.role);
+  const canAnnotate = canWriteClinicalRecord(user?.role);
   const filteredAnnotations = annotations;
   const liveMeasurements = getAnnotationMeasurements(normalizeDraftForMeasurement(draftGeometry), calibration);
   const saveCalibration = async (event) => {
@@ -1290,6 +1291,7 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
           onOpenShortcuts={() => setShowShortcutsModal(true)}
           drawMode={drawMode}
           setDrawMode={setDrawMode}
+          canAnnotate={canAnnotate}
         />
 
         <div
@@ -1653,7 +1655,7 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
           items={[{ value: 'findings', label: 'Findings' }, { value: 'ai', label: 'AI insights' }]}
         />
 
-        {inspectorTab === 'findings' && <section className="selected-findings"><div><strong>Selected findings ({annotations.length})</strong><button type="button" className="btn-control-secondary" onClick={() => setDrawMode('rectangle')}>＋ Add</button></div>{selectedAnnotation ? <><p><span className="finding-dot" />{selectedAnnotation.label || 'Selected region'}</p><dl className="finding-details"><div><dt>Type</dt><dd>{selectedAnnotation.category || selectedAnnotation.annotation_type || 'Annotation'}</dd></div><div><dt>Description</dt><dd>{selectedAnnotation.note || 'No description recorded.'}</dd></div><div><dt>Coordinates</dt><dd>{selectedAnnotation.x != null ? `${Math.round(selectedAnnotation.x)}, ${Math.round(selectedAnnotation.y)}` : 'Path region'}</dd></div>{selectedAnnotation.width && <div><dt>Size</dt><dd>{Math.round(selectedAnnotation.width)} × {Math.round(selectedAnnotation.height)} px</dd></div>}</dl></> : <small>Select an annotation or draw a region to add a finding.</small>}</section>}
+        {inspectorTab === 'findings' && <section className="selected-findings"><div><strong>Selected findings ({annotations.length})</strong>{canAnnotate && <button type="button" className="btn-control-secondary" onClick={() => setDrawMode('rectangle')}>＋ Add</button>}</div>{selectedAnnotation ? <><p><span className="finding-dot" />{selectedAnnotation.label || 'Selected region'}</p><dl className="finding-details"><div><dt>Type</dt><dd>{selectedAnnotation.category || selectedAnnotation.annotation_type || 'Annotation'}</dd></div><div><dt>Description</dt><dd>{selectedAnnotation.note || 'No description recorded.'}</dd></div><div><dt>Coordinates</dt><dd>{selectedAnnotation.x != null ? `${Math.round(selectedAnnotation.x)}, ${Math.round(selectedAnnotation.y)}` : 'Path region'}</dd></div>{selectedAnnotation.width && <div><dt>Size</dt><dd>{Math.round(selectedAnnotation.width)} × {Math.round(selectedAnnotation.height)} px</dd></div>}</dl></> : <small>{canAnnotate ? 'Select an annotation or draw a region to add a finding.' : 'Select an annotation to inspect it.'}</small>}</section>}
         {!calibration?.available && <section className="viewer-calibration" aria-label="Physical calibration">
           <div><h3>Physical size calibration</h3><p>Required to display actual tumor size.</p></div>
           {canCalibrate ? <form onSubmit={saveCalibration}>
@@ -1755,8 +1757,8 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
             </label>
           </section>
         )}
-        {draft && <AnnotationForm title="New annotation" values={draft} calibration={calibration} onSubmit={saveNew} onCancel={() => setDraft(null)} saving={saving} />}
-        {editing && <AnnotationForm title="Edit annotation" values={editing} calibration={calibration} onSubmit={saveEdit} onCancel={() => setEditing(null)} saving={saving} />}
+        {canAnnotate && draft && <AnnotationForm title="New annotation" values={draft} calibration={calibration} onSubmit={saveNew} onCancel={() => setDraft(null)} saving={saving} />}
+        {canAnnotate && editing && <AnnotationForm title="Edit annotation" values={editing} calibration={calibration} onSubmit={saveEdit} onCancel={() => setEditing(null)} saving={saving} />}
         {annotationsLoading ? <p className="annotation-empty">Loading annotations…</p> : !annotations.length ?
           <p className="annotation-empty">No annotations yet. Choose a tool to mark a region.</p> :
           <div className="annotation-list">{filteredAnnotations.map((annotation) => <div className={`annotation-item ${selectedAnnotation?.id === annotation.id ? 'annotation-item--selected' : ''}`} key={annotation.id}>
@@ -1765,8 +1767,8 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
               <span><strong>{annotation.label}</strong><small>{annotation.note || 'No note'}</small>{measurementLabel(annotation) && <small>{measurementLabel(annotation)}</small>}</span>
             </button>
             <div className="annotation-actions">
-              <button type="button" title="Edit annotation" onClick={() => setEditing(annotation)}><Edit3 size={14} /></button>
-              <button type="button" title="Delete annotation" onClick={() => setDeleteTarget(annotation)}><Trash2 size={14} /></button>
+              {canAnnotate && <button type="button" title="Edit annotation" onClick={() => setEditing(annotation)}><Edit3 size={14} /></button>}
+              {canAnnotate && <button type="button" title="Delete annotation" onClick={() => setDeleteTarget(annotation)}><Trash2 size={14} /></button>}
             </div>
           </div>)}</div>}
       </aside>
