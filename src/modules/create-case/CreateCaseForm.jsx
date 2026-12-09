@@ -115,7 +115,7 @@ export default function CreateCaseForm({
           </div>
           <div className="create-case-page__actions">
             <Link className="create-case-page__cancel" to="/case-library">Cancel</Link>
-            <button className="btn-primary" type="submit" disabled={busy || !selectedPatient || !generatedCaseId}>
+            <button className="btn-primary" type="submit" disabled={busy || !selectedPatient || !generatedCaseId || !files.length}>
               {busy ? 'Submitting…' : 'Submit'}
             </button>
           </div>

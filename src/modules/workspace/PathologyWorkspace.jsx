@@ -371,9 +371,13 @@ export default function App() {
     const reviewer = form.elements.reviewer?.value || '';
     const caseId = String(form.elements.case_id?.value || '').trim();
     if (!caseId) { toast.error('Case ID is not ready yet. Refresh the form and try again.'); return; }
+    if (!files.length) {
+      toast.error('Upload at least one slide or imaging file before creating a case.');
+      return;
+    }
     if (files.some((file) => !validateFile(file))) return;
     setBusy(true);
-    toast(files.length ? 'Creating case and uploading slides…' : 'Creating empty case…');
+    toast('Creating case and uploading slides…');
     let createdCasePk = null;
     try {
       const caseForm = new FormData(form);
@@ -381,19 +385,26 @@ export default function App() {
       caseForm.set('case_id', caseId);
       const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name));
       const pathology = files.filter((file) => !medical.includes(file));
-      // Attach the first pathology file so a duplicate is rejected and the case is rolled back server-side.
+      // Attach the first pathology file so a duplicate checksum rolls the case back server-side.
       if (pathology[0]) caseForm.set('image', pathology[0]);
       const response = await apiFetch(`${API}/api/cases`, { method: 'POST', body: caseForm });
       const data = await response.json().catch(() => ({}));
       if (response.status === 409) {
-        throw new Error(apiErrorMessage(data.detail, 'Duplicate slide — case was not created'));
+        throw new Error(apiErrorMessage(data.detail, 'This slide already exists in another case. Case was not created.'));
       }
       if (!response.ok) {
         throw new Error(apiErrorMessage(data.detail, 'Could not create case'));
       }
       createdCasePk = data.id;
 
-      // Upload slides/imaging before reviewer/patient so a duplicate never leaves a library case.
+      const failCreate = async (message) => {
+        const removed = await abortCreatedCase(createdCasePk).catch(() => false);
+        createdCasePk = null;
+        throw new Error(removed
+          ? message
+          : `${message} The incomplete case could not be removed automatically — delete it from Case Library.`);
+      };
+
       if (medical.length) {
         const imagingForm = new FormData();
         medical.forEach((file) => imagingForm.append('files', file));
@@ -401,24 +412,38 @@ export default function App() {
         const imagingResponse = await apiFetch(`${API}/api/cases/${data.id}/imaging`, { method: 'POST', body: imagingForm });
         const imagingData = await imagingResponse.json().catch(() => ({}));
         if (!imagingResponse.ok) {
-          await abortCreatedCase(createdCasePk);
-          createdCasePk = null;
-          throw new Error(apiErrorMessage(imagingData.detail, 'Duplicate or invalid imaging — case was not created'));
+          await failCreate(apiErrorMessage(
+            imagingData.detail,
+            imagingResponse.status === 409
+              ? 'This imaging already exists in another case. Case was not created.'
+              : 'Imaging upload failed; case was not created',
+          ));
         }
       }
       for (const [index, file] of pathology.slice(pathology[0] ? 1 : 0).entries()) {
         const slideForm = new FormData();
         slideForm.append('image', file);
-        const slideNumber = (pathology[0] ? index + 2 : index + 1);
+        const slideNumber = pathology[0] ? index + 2 : index + 1;
         slideForm.append('label', slideNumber === 1 ? (form.elements.slide_label?.value || 'Slide 1') : `Slide ${slideNumber}`);
         slideForm.append('specimen_description', form.elements.specimen_description?.value || '');
         const slideResponse = await apiFetch(`${API}/api/cases/${data.id}/slides`, { method: 'POST', body: slideForm });
         const slideData = await slideResponse.json().catch(() => ({}));
         if (!slideResponse.ok) {
-          await abortCreatedCase(createdCasePk);
-          createdCasePk = null;
-          throw new Error(apiErrorMessage(slideData.detail, `${file.name}: duplicate or upload failed — case was not created`));
+          await failCreate(apiErrorMessage(
+            slideData.detail,
+            slideResponse.status === 409
+              ? `${file.name}: duplicate slide content. Case was not created.`
+              : `${file.name}: upload failed; case was not created`,
+          ));
         }
+      }
+
+      // Confirm at least one slide exists before the case is considered created.
+      const verifyResponse = await apiFetch(`${API}/api/cases/${data.id}`);
+      const verified = await verifyResponse.json().catch(() => ({}));
+      const slideCount = verified.slide_count ?? verified.slides?.length ?? 0;
+      if (!verifyResponse.ok || slideCount < 1) {
+        await failCreate('No slide was attached. Case was not created.');
       }
 
       if (reviewer) {
@@ -427,9 +452,7 @@ export default function App() {
         });
         const reviewerData = await reviewerResponse.json().catch(() => ({}));
         if (!reviewerResponse.ok) {
-          await abortCreatedCase(createdCasePk);
-          createdCasePk = null;
-          throw new Error(apiErrorMessage(reviewerData.detail, 'Doctor assignment failed; case was not kept'));
+          await failCreate(apiErrorMessage(reviewerData.detail, 'Doctor assignment failed; case was not kept'));
         }
       }
 
@@ -444,13 +467,16 @@ export default function App() {
       form.reset();
       setSelectedPatient(null);
       setShowCreateCase(false);
+      createdCasePk = null;
       navigate(`/case-library/${data.id}`, { replace: true });
       notifyClinicalDataChanged({ type: 'case-created', caseId: data.id });
       if (linkWarning) toast.error(`Case ${data.case_id} was created, but the patient link did not finish: ${linkWarning}`);
       else toast.success(`Case “${data.case_id}” created by ${createdBy} at ${createdAtLocal}.`);
     } catch (error) {
-      if (createdCasePk) await abortCreatedCase(createdCasePk);
-      toast.error(error.message);
+      if (createdCasePk) {
+        await abortCreatedCase(createdCasePk).catch(() => false);
+      }
+      toast.error(error.message || 'Case was not created');
     } finally {
       setBusy(false);
     }
