@@ -61,8 +61,24 @@ export default function App() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [branding, setBranding] = useState({ title: 'Digital Pathology Platform', subtitle: 'Digital Pathology Platform', logo: null, logoSize: '32', titleSize: '14', subtitleSize: '10', theme: 'dark', primaryColor: '#4a90c2', secondaryColor: '#087f8c' });
-  useEffect(() => { const controller = new AbortController(); platformService.branding(controller.signal).then((data) => { setBranding(data); const savedTheme = localStorage.getItem('vista-theme'); document.documentElement.dataset.theme = savedTheme || data.theme || 'light'; document.documentElement.style.setProperty('--brand-logo-size', `${data.logoSize || 32}px`); document.documentElement.style.setProperty('--brand-title-size', `${data.titleSize || 14}px`); document.documentElement.style.setProperty('--brand-subtitle-size', `${data.subtitleSize || 10}px`); document.documentElement.style.setProperty('--color-primary', data.primaryColor || '#4a90c2'); document.documentElement.style.setProperty('--primary', data.primaryColor || '#4a90c2'); document.documentElement.style.setProperty('--sidebar-background', data.primaryColor || '#4a90c2'); document.documentElement.style.setProperty('--color-accent', data.secondaryColor || '#087f8c'); }).catch(() => { }); return () => controller.abort(); }, []);
+  const [branding, setBranding] = useState({ title: 'Digital Pathology Platform', subtitle: 'Digital Pathology Platform', logo: null, logoSize: '32', titleSize: '14', subtitleSize: '10', theme: 'light' });
+  useEffect(() => {
+    const controller = new AbortController();
+    // Keep brand colors from variables.css (--primary / --color-primary). Do not apply API color overrides.
+    document.documentElement.style.removeProperty('--color-primary');
+    document.documentElement.style.removeProperty('--primary');
+    document.documentElement.style.removeProperty('--sidebar-background');
+    document.documentElement.style.removeProperty('--color-accent');
+    platformService.branding(controller.signal).then((data) => {
+      setBranding(data);
+      const savedTheme = localStorage.getItem('vista-theme');
+      document.documentElement.dataset.theme = savedTheme || data.theme || 'light';
+      document.documentElement.style.setProperty('--brand-logo-size', `${data.logoSize || 32}px`);
+      document.documentElement.style.setProperty('--brand-title-size', `${data.titleSize || 14}px`);
+      document.documentElement.style.setProperty('--brand-subtitle-size', `${data.subtitleSize || 10}px`);
+    }).catch(() => { });
+    return () => controller.abort();
+  }, []);
   const [searchParams] = useSearchParams();
   const requestedPatientId = Number(searchParams.get('patient')) || null;
   const requestedCaseId = Number(searchParams.get('case')) || null;
@@ -86,7 +102,8 @@ export default function App() {
   const [assigningReviewer, setAssigningReviewer] = useState(false);
   const [wsiLimitMb, setWsiLimitMb] = useState(2048);
   const [showSlideForm, setShowSlideForm] = useState(false);
-  const [showCreateCase, setShowCreateCase] = useState(location.pathname === '/create-case' || searchParams.get('createCase') === '1');
+  const wantsCreateCase = location.pathname === '/create-case' || searchParams.get('createCase') === '1';
+  const [showCreateCase, setShowCreateCase] = useState(wantsCreateCase && isIntakeRole(user?.role));
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [inspectorTab, setInspectorTab] = useState('review');
   const [caseSection, setCaseSection] = useState('slides');
@@ -126,8 +143,14 @@ export default function App() {
   const secondaryViewerRefs = useMemo(() => [viewerRef2, viewerRef3, viewerRef4], []);
   const [showRegistrationWorkspace, setShowRegistrationWorkspace] = useState(false);
   useEffect(() => {
-    setShowCreateCase(location.pathname === '/create-case' || searchParams.get('createCase') === '1');
-  }, [location.pathname, searchParams]);
+    const requested = location.pathname === '/create-case' || searchParams.get('createCase') === '1';
+    if (requested && !isIntakeRole(user?.role)) {
+      setShowCreateCase(false);
+      navigate('/cases', { replace: true });
+      return;
+    }
+    setShowCreateCase(requested && isIntakeRole(user?.role));
+  }, [location.pathname, searchParams, user?.role, navigate]);
 
 
 
@@ -370,7 +393,11 @@ export default function App() {
     const files = Array.from(selectedFiles);
     const reviewer = form.elements.reviewer?.value || '';
     const caseId = String(form.elements.case_id?.value || '').trim();
-    if (!caseId) { toast.error('Case ID is not ready yet. Refresh the form and try again.'); return; }
+    if (!selectedPatient?.id) { toast.error('Select or register a patient before creating a case.'); return; }
+    if (!caseId || caseId === 'Generating…' || caseId === 'Select a patient first') {
+      toast.error('Case ID is not ready yet. Select a patient and try again.');
+      return;
+    }
     if (!files.length) {
       toast.error('Upload at least one slide or imaging file before creating a case.');
       return;
@@ -383,6 +410,7 @@ export default function App() {
       const caseForm = new FormData(form);
       caseForm.delete('image');
       caseForm.set('case_id', caseId);
+      caseForm.set('patient_id', String(selectedPatient.id));
       const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name));
       const pathology = files.filter((file) => !medical.includes(file));
       // Attach the first pathology file so a duplicate checksum rolls the case back server-side.
@@ -771,7 +799,12 @@ export default function App() {
             <div><div className="case-review-hero__title"><h1>{selectedCase.case_id}</h1><span className={`review-status status-${(selectedCase.status || 'New').toLowerCase().replace(' ', '-')}`}>{selectedCase.status || 'New'}</span></div>
               <p>{selectedCase.description || 'Histology case'} · {selectedCase.slide_count} slides · Assigned to {selectedCase.reviewer || 'Unassigned'}</p>
             </div>
-            <div className="case-review-hero__meta"><div><small>Patient / specimen ID</small><strong>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</strong></div><div><small>Specimen type</small><strong>{selectedCase.specimen_type || selectedCase.description || 'Not recorded'}</strong></div><div><small>Case created</small><strong>{formatDate(selectedCase.created_at)}</strong></div></div>
+            <div className="case-review-hero__meta">
+              <div><small>Patient / specimen ID</small><strong>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</strong></div>
+              <div><small>Patient name</small><strong>{selectedCase.patient_name || 'Not recorded'}</strong></div>
+              <div><small>Created by</small><strong>{selectedCase.created_by || 'Not recorded'}</strong></div>
+              <div><small>Created at</small><strong>{formatDate(selectedCase.created_at)}</strong></div>
+            </div>
           </div>
           <Tabs className="case-review-tabs" ariaLabel="Case sections" value={caseSection} onChange={(key) => openCaseSection(key, key === 'details' ? 'review' : key === 'report' ? 'report' : null)}
             items={[{ value: 'slides', label: 'Slide comparison', icon: FileImage }, { value: 'details', label: 'Case details', icon: ClipboardCheck }, { value: 'report', label: 'Report', icon: Edit3 }]} />
@@ -822,7 +855,36 @@ export default function App() {
                     {isIntakeRole(user?.role) && <button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Upload size={15} /> Add slide</button>}
                   </div>
                 </div>
-                {caseSection === 'details' && <section className="case-tab-page"><h2>Case details</h2><dl className="case-tab-detail-grid"><div><dt>Status</dt><dd>{selectedCase.status || 'New'}</dd></div><div><dt>Patient ID</dt><dd>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</dd></div><div><dt>Reviewer</dt><dd>{selectedCase.reviewer || 'Unassigned'}</dd></div></dl>{isIntakeRole(user?.role) && <form className="case-tab-assign" onSubmit={assignPathologist}><Field label="Assign / change pathologist"><select name="reviewer" key={`${selectedCase.id}:${selectedCase.reviewer || ''}`} defaultValue={selectedCase.reviewer || ''} disabled={assigningReviewer || reviewersLoading}><option value="">Unassigned</option>{availableReviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.username}>{reviewer.display_name || reviewer.username}</option>)}</select></Field>{reviewersError && <p role="alert">{reviewersError}</p>}<button type="submit" className="btn-primary" disabled={assigningReviewer || reviewersLoading}>{assigningReviewer ? 'Saving…' : 'Save assignment'}</button></form>}</section>}
+                {caseSection === 'details' && (
+                  <section className="case-tab-page">
+                    <h2>Case details</h2>
+                    <dl className="case-tab-detail-grid">
+                      <div><dt>Case ID</dt><dd>{selectedCase.case_id}</dd></div>
+                      <div><dt>Status</dt><dd>{selectedCase.status || 'New'}</dd></div>
+                      <div><dt>Patient ID</dt><dd>{selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</dd></div>
+                      <div><dt>Patient name</dt><dd>{selectedCase.patient_name || 'Not recorded'}</dd></div>
+                      <div><dt>Case description</dt><dd>{selectedCase.description || 'Not recorded'}</dd></div>
+                      <div><dt>Assigned pathologist</dt><dd>{selectedCase.reviewer || 'Unassigned'}</dd></div>
+                      <div><dt>Slides</dt><dd>{selectedCase.slide_count ?? (selectedCase.slides || []).length}</dd></div>
+                      <div><dt>Created by</dt><dd>{selectedCase.created_by || 'Not recorded'}</dd></div>
+                      <div><dt>Created at</dt><dd>{formatDate(selectedCase.created_at)}</dd></div>
+                    </dl>
+                    {isIntakeRole(user?.role) && (
+                      <form className="case-tab-assign" onSubmit={assignPathologist}>
+                        <Field label="Assign / change pathologist">
+                          <select name="reviewer" key={`${selectedCase.id}:${selectedCase.reviewer || ''}`} defaultValue={selectedCase.reviewer || ''} disabled={assigningReviewer || reviewersLoading}>
+                            <option value="">Unassigned</option>
+                            {availableReviewers.map((reviewer) => (
+                              <option key={reviewer.id} value={reviewer.username}>{reviewer.display_name || reviewer.username}</option>
+                            ))}
+                          </select>
+                        </Field>
+                        {reviewersError && <p role="alert">{reviewersError}</p>}
+                        <button type="submit" className="btn-primary" disabled={assigningReviewer || reviewersLoading}>{assigningReviewer ? 'Saving…' : 'Save assignment'}</button>
+                      </form>
+                    )}
+                  </section>
+                )}
                 {caseSection === 'report' && <section className="case-tab-page case-tab-page--report"><ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} /></section>}
 
                 <aside className="case-inspector">
@@ -849,20 +911,40 @@ export default function App() {
             </div> : <>
               <div className="slide-tray" aria-label="Case slide tray">
                 <div className="slide-tray-heading"><strong>Slides ({selectedCase.slides.length})</strong>{isIntakeRole(user?.role) && <button type="button" className="btn-control-secondary" onClick={() => setShowSlideForm((value) => !value)}><Plus size={13} /> Add</button>}</div>
-                {selectedCase.slides.map((slide) => <div key={slide.id} className={`tray-item ${slide.id === selectedSlideId ? 'tray-active' : ''} ${compareSlideIds.includes(slide.id) ? 'tray-compare-active' : ''}`}>
-                  <button type="button" className="tray-select" onClick={() => selectSlide(slide)}>
-                    <img src={slide.thumbnail_url} alt={`${slide.label} thumbnail`} loading="lazy" />
-                    <span className="tray-copy"><strong>{slide.label}</strong><small>{slide.stain || 'Unspecified stain'}</small>
-                      <span><b>{slide.file_type === 'wsi' || slide.file_type === 'dicom-wsi' ? 'WSI' : slide.format}</b><i className={`upload-state ${slide.upload_state}`}>{slide.upload_state}</i>
-                        {slide.qc_status && <span className={`qc-badge qc-${slide.qc_status.replace(/\s+/g, '-').toLowerCase()}`}>{slide.qc_status}</span>}
-                      </span></span>
-                  </button>
-                  <div className="tray-actions">
-                    {isIntakeRole(user?.role) && <button type="button" className="tray-edit" aria-label={`Edit ${slide.label}`} title="Edit slide details" onClick={() => setEditingSlideId(slide.id)}><Edit3 size={14} /></button>}
-                    {canRemoveSlides && <button type="button" className="tray-delete" aria-label={`Remove ${slide.label}`} title="Remove slide" onClick={() => setDeleteSlideTarget(slide)}><Trash2 size={14} /></button>}
-                    <button type="button" className="tray-compare" disabled={slide.id === selectedSlideId || (openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id))} aria-label={compareSlideIds.includes(slide.id) ? `Remove ${slide.label} from multi-screen view` : `Add ${slide.label} to multi-screen view`} aria-pressed={compareSlideIds.includes(slide.id)} title={slide.id === selectedSlideId ? 'Primary screen' : openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id) ? 'Maximum 4 screens reached' : compareSlideIds.includes(slide.id) ? 'Remove screen' : 'Add screen'} onClick={() => toggleScreenSlide(slide)}><Columns size={14} /></button>
-                  </div>
-                </div>)}
+                {selectedCase.slides.map((slide) => {
+                  const typeLabel = slide.file_type === 'wsi' || slide.file_type === 'dicom-wsi'
+                    ? 'WSI'
+                    : slide.file_type === 'dicom-stack' || slide.file_type === 'nifti'
+                      ? 'Radiology'
+                      : (slide.format || slide.file_type || 'File');
+                  const detailLine = [slide.stain, slide.specimen_description].filter(Boolean).join(' · ')
+                    || slide.original_filename
+                    || slide.filename
+                    || typeLabel;
+                  const sizeLabel = slide.width && slide.height ? `${slide.width}×${slide.height}` : '';
+                  return (
+                    <div key={slide.id} className={`tray-item ${slide.id === selectedSlideId ? 'tray-active' : ''} ${compareSlideIds.includes(slide.id) ? 'tray-compare-active' : ''}`}>
+                      <button type="button" className="tray-select" onClick={() => selectSlide(slide)}>
+                        <img src={slide.thumbnail_url} alt={`${slide.label} thumbnail`} loading="lazy" />
+                        <span className="tray-copy">
+                          <strong title={slide.label}>{slide.label}</strong>
+                          <small title={detailLine}>{detailLine}</small>
+                          <span>
+                            <b>{typeLabel}</b>
+                            {sizeLabel && <b className="tray-dims">{sizeLabel}</b>}
+                            <i className={`upload-state ${slide.upload_state}`}>{slide.upload_state}</i>
+                            {slide.qc_status && <span className={`qc-badge qc-${slide.qc_status.replace(/\s+/g, '-').toLowerCase()}`}>{slide.qc_status}</span>}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="tray-actions">
+                        {isIntakeRole(user?.role) && <button type="button" className="tray-edit" aria-label={`Edit ${slide.label}`} title="Edit slide details" onClick={() => setEditingSlideId(slide.id)}><Edit3 size={14} /></button>}
+                        {canRemoveSlides && <button type="button" className="tray-delete" aria-label={`Remove ${slide.label}`} title="Remove slide" onClick={() => setDeleteSlideTarget(slide)}><Trash2 size={14} /></button>}
+                        <button type="button" className="tray-compare" disabled={slide.id === selectedSlideId || (openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id))} aria-label={compareSlideIds.includes(slide.id) ? `Remove ${slide.label} from multi-screen view` : `Add ${slide.label} to multi-screen view`} aria-pressed={compareSlideIds.includes(slide.id)} title={slide.id === selectedSlideId ? 'Primary screen' : openScreenCount >= MAX_VIEWER_SCREENS && !compareSlideIds.includes(slide.id) ? 'Maximum 4 screens reached' : compareSlideIds.includes(slide.id) ? 'Remove screen' : 'Add screen'} onClick={() => toggleScreenSlide(slide)}><Columns size={14} /></button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
               {slideUploadForm}
 

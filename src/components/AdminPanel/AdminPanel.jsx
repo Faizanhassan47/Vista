@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { UserPlus, Users, KeyRound, Power, PowerOff, ShieldAlert, Sparkles, Search, Eye, EyeOff } from 'lucide-react';
+import { UserPlus, Users, KeyRound, Search, Eye, EyeOff, Building2, GitBranch, Pencil } from 'lucide-react';
 import './AdminPanel.css';
 import { useAuth } from '../../modules/auth/AuthProvider';
 import Modal from '../Modal/Modal';
@@ -9,6 +9,12 @@ import Pagination from '../Pagination/Pagination';
 import { apiFetch } from '../../api';
 import { isAdministratorRole, isProtectedSuperAdmin, SUPER_ADMIN_ROLE, SYSTEM_ADMIN_ROLE, USER_ROLES } from '../../config/roles';
 import AISubscriptions from './AISubscriptions';
+
+const ADMIN_TABS = [
+  ['users', 'Users', Users],
+  ['organizations', 'Organizations', Building2],
+  ['branches', 'Branches', GitBranch],
+];
 
 const DEFAULT_PASSWORD_POLICY = { min_length: 8, require_letter_and_number: true };
 
@@ -28,14 +34,37 @@ export default function AdminPanel({ API }) {
   const manageableRoles = isSuperAdmin
     ? USER_ROLES
     : USER_ROLES.filter((item) => item.value === 'Laboratory Manager' || item.value === 'Pathologist');
+  const [activeTab, setActiveTab] = useState('users');
   const [users, setUsers] = useState([]);
+  const [organizations, setOrganizations] = useState([]);
+  const [branches, setBranches] = useState([]);
 
   // New User Form State
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [isCreatePasswordVisible, setIsCreatePasswordVisible] = useState(false);
   const [passwordPolicy, setPasswordPolicy] = useState(DEFAULT_PASSWORD_POLICY);
   const [role, setRole] = useState('Laboratory Manager');
+  const [orgNum, setOrgNum] = useState('');
+  const [branchNum, setBranchNum] = useState('');
+  const [orgName, setOrgName] = useState('');
+  const [orgLocation, setOrgLocation] = useState('');
+  const [orgAddress, setOrgAddress] = useState('');
+  const [branchOrgNum, setBranchOrgNum] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [branchLocation, setBranchLocation] = useState('');
+  const [branchAddress, setBranchAddress] = useState('');
+  const [editingOrganization, setEditingOrganization] = useState(null);
+  const [editOrgName, setEditOrgName] = useState('');
+  const [editOrgLocation, setEditOrgLocation] = useState('');
+  const [editOrgAddress, setEditOrgAddress] = useState('');
+  const [editingBranch, setEditingBranch] = useState(null);
+  const [editBranchOrgNum, setEditBranchOrgNum] = useState('');
+  const [editBranchName, setEditBranchName] = useState('');
+  const [editBranchLocation, setEditBranchLocation] = useState('');
+  const [editBranchAddress, setEditBranchAddress] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [passwordResetUser, setPasswordResetUser] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [isResetPasswordVisible, setIsResetPasswordVisible] = useState(false);
@@ -49,7 +78,11 @@ export default function AdminPanel({ API }) {
   const pageSize = 25;
   const visibleUsers = users.filter((item) => (isSuperAdmin || (item.role !== SUPER_ADMIN_ROLE && !isProtectedSuperAdmin(item.username)))
     && (roleFilter === 'All' || item.role === roleFilter)
-    && `${item.username} ${item.display_name}`.toLowerCase().includes(searchQuery.toLowerCase()));
+    && `${item.username} ${item.display_name} ${item.organization_name || ''} ${item.branch_name || ''}`.toLowerCase().includes(searchQuery.toLowerCase()));
+  const branchesForSelectedOrg = useMemo(
+    () => branches.filter((item) => String(item.organization_number) === String(orgNum)),
+    [branches, orgNum],
+  );
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -64,23 +97,56 @@ export default function AdminPanel({ API }) {
     }
   }, [API]);
 
+  const fetchOrganizations = useCallback(async () => {
+    try {
+      const response = await apiFetch(`${API}/api/organizations`);
+      if (response.ok) setOrganizations(await response.json());
+      else toast.error('Failed to load organizations');
+    } catch {
+      toast.error('Error loading organizations');
+    }
+  }, [API]);
+
+  const fetchBranches = useCallback(async () => {
+    try {
+      const response = await apiFetch(`${API}/api/organization-branches`);
+      if (response.ok) setBranches(await response.json());
+      else toast.error('Failed to load branches');
+    } catch {
+      toast.error('Error loading branches');
+    }
+  }, [API]);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const response = await apiFetch(`${API}/api/users`);
+        const [usersRes, orgsRes, branchesRes] = await Promise.all([
+          apiFetch(`${API}/api/users`),
+          apiFetch(`${API}/api/organizations`),
+          apiFetch(`${API}/api/organization-branches`),
+        ]);
         if (!mounted) return;
-        if (response.ok) {
-          setUsers(await response.json());
-        } else {
-          toast.error('Failed to load users');
-        }
+        if (usersRes.ok) setUsers(await usersRes.json());
+        else toast.error('Failed to load users');
+        if (orgsRes.ok) setOrganizations(await orgsRes.json());
+        if (branchesRes.ok) setBranches(await branchesRes.json());
       } catch {
-        if (mounted) toast.error('Error loading users');
+        if (mounted) toast.error('Error loading organization management data');
       }
     })();
     return () => { mounted = false; };
   }, [API]);
+
+  useEffect(() => {
+    if (!orgNum) {
+      setBranchNum('');
+      return;
+    }
+    if (!branchesForSelectedOrg.some((item) => String(item.branch_number) === String(branchNum))) {
+      setBranchNum('');
+    }
+  }, [orgNum, branchesForSelectedOrg, branchNum]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,6 +172,10 @@ export default function AdminPanel({ API }) {
       toast.error(passwordError);
       return;
     }
+    if (!orgNum || !branchNum) {
+      toast.error('Organization and branch are required');
+      return;
+    }
 
     try {
       const response = await apiFetch(`${API}/api/users`, {
@@ -115,7 +185,9 @@ export default function AdminPanel({ API }) {
           username,
           display_name: displayName,
           password,
-          role
+          role,
+          org_num: Number(orgNum),
+          branch_num: Number(branchNum),
         })
       });
 
@@ -125,9 +197,178 @@ export default function AdminPanel({ API }) {
         setUsername('');
         setDisplayName('');
         setPassword('');
+        setIsCreatePasswordVisible(false);
+        setOrgNum('');
+        setBranchNum('');
         fetchUsers();
       } else {
         toast.error(data.detail || 'Failed to create user');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    }
+  };
+
+  const handleCreateOrganization = async (event) => {
+    event.preventDefault();
+    try {
+      const response = await apiFetch(`${API}/api/organizations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organization_name: orgName,
+          organization_location: orgLocation || null,
+          organization_address: orgAddress || null,
+        }),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        toast.success(`Organization ${data.organization_name} created`);
+        setOrgName('');
+        setOrgLocation('');
+        setOrgAddress('');
+        fetchOrganizations();
+      } else {
+        toast.error(data.detail || 'Failed to create organization');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    }
+  };
+
+  const handleCreateBranch = async (event) => {
+    event.preventDefault();
+    if (!branchOrgNum) {
+      toast.error('Select an organization for this branch');
+      return;
+    }
+    try {
+      const response = await apiFetch(`${API}/api/organization-branches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organization_number: Number(branchOrgNum),
+          branch_name: branchName,
+          branch_location: branchLocation || null,
+          branch_address: branchAddress || null,
+        }),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        toast.success(`Branch ${data.branch_name} created`);
+        setBranchName('');
+        setBranchLocation('');
+        setBranchAddress('');
+        fetchBranches();
+      } else {
+        toast.error(data.detail || 'Failed to create branch');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    }
+  };
+
+  const openEditOrganization = (organization) => {
+    setEditingOrganization(organization);
+    setEditOrgName(organization.organization_name || '');
+    setEditOrgLocation(organization.organization_location || '');
+    setEditOrgAddress(organization.organization_address || '');
+  };
+
+  const openEditBranch = (branch) => {
+    setEditingBranch(branch);
+    setEditBranchOrgNum(String(branch.organization_number || ''));
+    setEditBranchName(branch.branch_name || '');
+    setEditBranchLocation(branch.branch_location || '');
+    setEditBranchAddress(branch.branch_address || '');
+  };
+
+  const handleUpdateOrganization = async (event) => {
+    event.preventDefault();
+    if (!editingOrganization) return;
+    setIsSavingEdit(true);
+    try {
+      const response = await apiFetch(`${API}/api/organizations/${editingOrganization.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organization_name: editOrgName,
+          organization_location: editOrgLocation || null,
+          organization_address: editOrgAddress || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        toast.success('Organization updated');
+        setEditingOrganization(null);
+        fetchOrganizations();
+      } else {
+        toast.error(data.detail || 'Failed to update organization');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleUpdateBranch = async (event) => {
+    event.preventDefault();
+    if (!editingBranch) return;
+    setIsSavingEdit(true);
+    try {
+      const response = await apiFetch(`${API}/api/organization-branches/${editingBranch.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organization_number: Number(editBranchOrgNum),
+          branch_name: editBranchName,
+          branch_location: editBranchLocation || null,
+          branch_address: editBranchAddress || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        toast.success('Branch updated');
+        setEditingBranch(null);
+        fetchBranches();
+      } else {
+        toast.error(data.detail || 'Failed to update branch');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleDeleteOrganization = async (organizationId) => {
+    try {
+      const response = await apiFetch(`${API}/api/organizations/${organizationId}`, { method: 'DELETE' });
+      if (response.ok) {
+        toast.success('Organization deleted');
+        setPendingAction(null);
+        fetchOrganizations();
+        fetchBranches();
+      } else {
+        const data = await response.json();
+        toast.error(data.detail || 'Failed to delete organization');
+      }
+    } catch {
+      toast.error('Error connecting to server');
+    }
+  };
+
+  const handleDeleteBranch = async (branchId) => {
+    try {
+      const response = await apiFetch(`${API}/api/organization-branches/${branchId}`, { method: 'DELETE' });
+      if (response.ok) {
+        toast.success('Branch deleted');
+        setPendingAction(null);
+        fetchBranches();
+      } else {
+        const data = await response.json();
+        toast.error(data.detail || 'Failed to delete branch');
       }
     } catch {
       toast.error('Error connecting to server');
@@ -170,14 +411,6 @@ export default function AdminPanel({ API }) {
     } catch {
       toast.error('Error connecting to server');
     }
-  };
-
-  const handleUpdateStatus = async (selectedUser, isActive) => {
-    try {
-      const response = await apiFetch(`${API}/api/users/${selectedUser.id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: isActive }) });
-      if (response.ok) { toast.success(`${selectedUser.username} is now ${isActive ? 'active' : 'inactive'}`); setPendingAction(null); fetchUsers(); }
-      else { const data = await response.json(); toast.error(data.detail || 'Failed to update account status'); }
-    } catch { toast.error('Error connecting to server'); }
   };
 
   const openAiAccess = (userId) => {
@@ -235,11 +468,27 @@ export default function AdminPanel({ API }) {
 
   return (
     <div className="admin-panel">
-      <section className="admin-summary" aria-label="User account summary">
+      <nav className="admin-tabs" aria-label="Organization management sections">
+        {ADMIN_TABS.map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            className={activeTab === id ? 'admin-tabs__tab admin-tabs__tab--active' : 'admin-tabs__tab'}
+            aria-current={activeTab === id ? 'page' : undefined}
+            onClick={() => { setActiveTab(id); setPage(0); }}
+          >
+            <Icon size={15} />{label}
+          </button>
+        ))}
+      </nav>
+      <section className="admin-summary" aria-label="Organization management summary">
+        <article><span>Organizations</span><strong>{organizations.length}</strong></article>
+        <article><span>Branches</span><strong>{branches.length}</strong></article>
         <article><span>Total accounts</span><strong>{users.length}</strong></article>
-        <article><span>Administrators</span><strong>{users.filter((item) => item.role === SYSTEM_ADMIN_ROLE).length}</strong></article>
         <article><span>Active accounts</span><strong>{users.filter((item) => item.is_active).length}</strong></article>
       </section>
+
+      {activeTab === 'users' && (
       <div className="admin-layout">
         <div className="user-form-container">
           <div className="admin-section-heading">
@@ -262,8 +511,50 @@ export default function AdminPanel({ API }) {
               </select>
             </div>
             <div className="form-group">
+              <label htmlFor="new-org">Organization</label>
+              <select id="new-org" required value={orgNum} onChange={(e) => setOrgNum(e.target.value)}>
+                <option value="">Select organization</option>
+                {organizations.map((item) => (
+                  <option key={item.id} value={item.organization_number}>
+                    {item.organization_name} (#{item.organization_number})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="new-branch">Branch</label>
+              <select id="new-branch" required value={branchNum} onChange={(e) => setBranchNum(e.target.value)} disabled={!orgNum}>
+                <option value="">{orgNum ? 'Select branch' : 'Select organization first'}</option>
+                {branchesForSelectedOrg.map((item) => (
+                  <option key={item.id} value={item.branch_number}>
+                    {item.branch_name} (#{item.branch_number})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
               <label htmlFor="new-password">Password</label>
-              <input id="new-password" type="password" autoComplete="new-password" required minLength={passwordPolicy.min_length} value={password} onChange={e => setPassword(e.target.value)} />
+              <div className="password-field">
+                <input
+                  id="new-password"
+                  type={isCreatePasswordVisible ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  minLength={passwordPolicy.min_length}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="password-field__visibility-toggle"
+                  onClick={() => setIsCreatePasswordVisible((visible) => !visible)}
+                  aria-label={isCreatePasswordVisible ? 'Hide password' : 'Show password'}
+                  aria-pressed={isCreatePasswordVisible}
+                  title={isCreatePasswordVisible ? 'Hide password' : 'Show password'}
+                >
+                  {isCreatePasswordVisible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                </button>
+              </div>
               <p className="password-policy-hint">{passwordPolicyHint(passwordPolicy)}</p>
             </div>
             <button type="submit" className="btn-primary">Create User</button>
@@ -283,27 +574,209 @@ export default function AdminPanel({ API }) {
             { key: 'id', label: 'ID', render: (item) => item.id },
             { key: 'username', label: 'Username', render: (item) => item.username },
             { key: 'name', label: 'Display Name', render: (item) => item.display_name },
+            { key: 'org', label: 'Organization', render: (item) => item.organization_name ? `${item.organization_name} (#${item.org_num})` : (item.org_num || '—') },
+            { key: 'branch', label: 'Branch', render: (item) => item.branch_name ? `${item.branch_name} (#${item.branch_num})` : (item.branch_num || '—') },
             { key: 'role', label: 'Role', fit: true, render: (item) => (item.username === user?.username || (!isSuperAdmin && [SUPER_ADMIN_ROLE, SYSTEM_ADMIN_ROLE].includes(item.role))) ? item.role : <select value={item.role} onChange={(event) => setPendingAction({ type: 'role', user: item, role: event.target.value })} className="role-badge role-select">{manageableRoles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}</select> },
             { key: 'status', label: 'Status', render: (item) => item.is_active ? 'Active' : 'Inactive' },
             { key: 'login', label: 'Last login', render: (item) => item.last_login ? new Date(item.last_login).toLocaleString() : 'Never' },
-            { key: 'actions', label: 'Actions', fit: true, render: (item) => <span className="action-buttons"><button type="button" className="btn-secondary" onClick={() => openPasswordReset(item)}><KeyRound size={14} /> Reset</button>{item.username !== user?.username && <button type="button" className="btn-secondary" onClick={() => setPendingAction({ type: 'status', user: item, isActive: !item.is_active })}>{item.is_active ? 'Deactivate' : 'Activate'}</button>}{(['Pathologist', 'Laboratory Manager'].includes(item.role) || (isSuperAdmin && item.role === SYSTEM_ADMIN_ROLE)) && <button type="button" className="btn-secondary" onClick={() => openAiAccess(item.id)}>AI access</button>}{(isSuperAdmin || ![SUPER_ADMIN_ROLE, SYSTEM_ADMIN_ROLE].includes(item.role)) && <button type="button" className="btn-delete" disabled={item.username === user?.username} onClick={() => setPendingAction({ type: 'delete', user: item })}>Delete</button>}</span> },
+            { key: 'actions', label: 'Actions', fit: true, render: (item) => <span className="action-buttons"><button type="button" className="btn-secondary" onClick={() => openPasswordReset(item)}><KeyRound size={14} /> Reset</button>{(['Pathologist', 'Laboratory Manager'].includes(item.role) || (isSuperAdmin && item.role === SYSTEM_ADMIN_ROLE)) && <button type="button" className="btn-secondary" onClick={() => openAiAccess(item.id)}>AI access</button>}{(isSuperAdmin || ![SUPER_ADMIN_ROLE, SYSTEM_ADMIN_ROLE].includes(item.role)) && <button type="button" className="btn-delete" disabled={item.username === user?.username} onClick={() => setPendingAction({ type: 'delete', user: item })}>Delete</button>}</span> },
           ]} />
           <Pagination page={page} pageSize={pageSize} total={visibleUsers.length} onPageChange={setPage} label="User pages" />
         </div>
       </div>
-      {isAdministratorRole(user?.role) && <AISubscriptions selectedUserId={aiAccessUserId} onUserOpened={() => setAiAccessUserId(null)} />}
+      )}
+
+      {activeTab === 'organizations' && (
+        <div className="admin-layout">
+          <div className="user-form-container">
+            <div className="admin-section-heading">
+              <Building2 size={18} />
+              <div><h3>Create organization</h3><p>Add a parent organization record.</p></div>
+            </div>
+            <form className="user-form" onSubmit={handleCreateOrganization}>
+              <div className="form-group">
+                <label htmlFor="org-name">Organization name</label>
+                <input id="org-name" required value={orgName} onChange={(e) => setOrgName(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="org-location">Organization location</label>
+                <input id="org-location" value={orgLocation} onChange={(e) => setOrgLocation(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="org-address">Organization address</label>
+                <input id="org-address" value={orgAddress} onChange={(e) => setOrgAddress(e.target.value)} />
+              </div>
+              <button type="submit" className="btn-primary">Create organization</button>
+            </form>
+          </div>
+          <div className="users-list-container">
+            <div className="admin-section-heading">
+              <Building2 size={18} />
+              <div><h3>Organizations</h3><p>{organizations.length} organization{organizations.length === 1 ? '' : 's'}</p></div>
+            </div>
+            <ReferenceTable showOpen={false} rows={organizations} rowKey={(item) => item.id} empty="No organizations yet." columns={[
+              { key: 'id', label: 'ID', render: (item) => item.id },
+              { key: 'number', label: 'Org number', render: (item) => item.organization_number },
+              { key: 'name', label: 'Name', render: (item) => item.organization_name },
+              { key: 'location', label: 'Location', render: (item) => item.organization_location || '—' },
+              { key: 'address', label: 'Address', render: (item) => item.organization_address || '—' },
+              { key: 'branches', label: 'Branches', render: (item) => item.branch_count ?? 0 },
+              { key: 'created', label: 'Created', render: (item) => item.created_at ? new Date(item.created_at).toLocaleString() : '—' },
+              { key: 'by', label: 'Created by', render: (item) => item.created_by_username || item.created_by || '—' },
+              { key: 'actions', label: 'Actions', fit: true, render: (item) => (
+                <span className="action-buttons">
+                  <button type="button" className="btn-secondary" onClick={() => openEditOrganization(item)}><Pencil size={14} /> Edit</button>
+                  <button type="button" className="btn-delete" onClick={() => setPendingAction({ type: 'delete-org', organization: item })}>Delete</button>
+                </span>
+              ) },
+            ]} />
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'branches' && (
+        <div className="admin-layout">
+          <div className="user-form-container">
+            <div className="admin-section-heading">
+              <GitBranch size={18} />
+              <div><h3>Create branch</h3><p>Add a branch under an organization.</p></div>
+            </div>
+            <form className="user-form" onSubmit={handleCreateBranch}>
+              <div className="form-group">
+                <label htmlFor="branch-org">Organization</label>
+                <select id="branch-org" required value={branchOrgNum} onChange={(e) => setBranchOrgNum(e.target.value)}>
+                  <option value="">Select organization</option>
+                  {organizations.map((item) => (
+                    <option key={item.id} value={item.organization_number}>
+                      {item.organization_name} (#{item.organization_number})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="branch-name">Branch name</label>
+                <input id="branch-name" required value={branchName} onChange={(e) => setBranchName(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="branch-location">Branch location</label>
+                <input id="branch-location" value={branchLocation} onChange={(e) => setBranchLocation(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="branch-address">Branch address</label>
+                <input id="branch-address" value={branchAddress} onChange={(e) => setBranchAddress(e.target.value)} />
+              </div>
+              <button type="submit" className="btn-primary">Create branch</button>
+            </form>
+          </div>
+          <div className="users-list-container">
+            <div className="admin-section-heading">
+              <GitBranch size={18} />
+              <div><h3>Branches</h3><p>{branches.length} branch{branches.length === 1 ? '' : 'es'}</p></div>
+            </div>
+            <ReferenceTable showOpen={false} rows={branches} rowKey={(item) => item.id} empty="No branches yet." columns={[
+              { key: 'id', label: 'ID', render: (item) => item.id },
+              { key: 'org', label: 'Org number', render: (item) => item.organization_number },
+              { key: 'orgName', label: 'Organization', render: (item) => item.organization_name || '—' },
+              { key: 'number', label: 'Branch number', render: (item) => item.branch_number },
+              { key: 'name', label: 'Branch name', render: (item) => item.branch_name },
+              { key: 'location', label: 'Location', render: (item) => item.branch_location || '—' },
+              { key: 'address', label: 'Address', render: (item) => item.branch_address || '—' },
+              { key: 'created', label: 'Created', render: (item) => item.created_at ? new Date(item.created_at).toLocaleString() : '—' },
+              { key: 'by', label: 'Created by', render: (item) => item.created_by_username || item.created_by || '—' },
+              { key: 'actions', label: 'Actions', fit: true, render: (item) => (
+                <span className="action-buttons">
+                  <button type="button" className="btn-secondary" onClick={() => openEditBranch(item)}><Pencil size={14} /> Edit</button>
+                  <button type="button" className="btn-delete" onClick={() => setPendingAction({ type: 'delete-branch', branch: item })}>Delete</button>
+                </span>
+              ) },
+            ]} />
+          </div>
+        </div>
+      )}
+
+      {isAdministratorRole(user?.role) && activeTab === 'users' && <AISubscriptions selectedUserId={aiAccessUserId} onUserOpened={() => setAiAccessUserId(null)} />}
+      <Modal
+        open={Boolean(editingOrganization)}
+        title="Edit organization"
+        onClose={() => !isSavingEdit && setEditingOrganization(null)}
+        footer={(
+          <div className="reset-password-modal__actions">
+            <button type="button" className="modal-button modal-button--secondary" onClick={() => setEditingOrganization(null)} disabled={isSavingEdit}>Cancel</button>
+            <button type="submit" form="edit-organization-form" className="modal-button modal-button--primary" disabled={isSavingEdit}>
+              {isSavingEdit ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        )}
+      >
+        <form id="edit-organization-form" className="user-form" onSubmit={handleUpdateOrganization}>
+          <div className="form-group">
+            <label htmlFor="edit-org-name">Organization name</label>
+            <input id="edit-org-name" required value={editOrgName} onChange={(e) => setEditOrgName(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="edit-org-location">Organization location</label>
+            <input id="edit-org-location" value={editOrgLocation} onChange={(e) => setEditOrgLocation(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="edit-org-address">Organization address</label>
+            <input id="edit-org-address" value={editOrgAddress} onChange={(e) => setEditOrgAddress(e.target.value)} />
+          </div>
+          <p className="password-policy-hint">Organization number #{editingOrganization?.organization_number} stays fixed.</p>
+        </form>
+      </Modal>
+      <Modal
+        open={Boolean(editingBranch)}
+        title="Edit branch"
+        onClose={() => !isSavingEdit && setEditingBranch(null)}
+        footer={(
+          <div className="reset-password-modal__actions">
+            <button type="button" className="modal-button modal-button--secondary" onClick={() => setEditingBranch(null)} disabled={isSavingEdit}>Cancel</button>
+            <button type="submit" form="edit-branch-form" className="modal-button modal-button--primary" disabled={isSavingEdit}>
+              {isSavingEdit ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        )}
+      >
+        <form id="edit-branch-form" className="user-form" onSubmit={handleUpdateBranch}>
+          <div className="form-group">
+            <label htmlFor="edit-branch-org">Organization</label>
+            <select id="edit-branch-org" required value={editBranchOrgNum} onChange={(e) => setEditBranchOrgNum(e.target.value)}>
+              <option value="">Select organization</option>
+              {organizations.map((item) => (
+                <option key={item.id} value={item.organization_number}>
+                  {item.organization_name} (#{item.organization_number})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor="edit-branch-name">Branch name</label>
+            <input id="edit-branch-name" required value={editBranchName} onChange={(e) => setEditBranchName(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="edit-branch-location">Branch location</label>
+            <input id="edit-branch-location" value={editBranchLocation} onChange={(e) => setEditBranchLocation(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="edit-branch-address">Branch address</label>
+            <input id="edit-branch-address" value={editBranchAddress} onChange={(e) => setEditBranchAddress(e.target.value)} />
+          </div>
+          <p className="password-policy-hint">Branch number #{editingBranch?.branch_number} stays fixed.</p>
+        </form>
+      </Modal>
       <Modal
         open={Boolean(passwordResetUser)}
         title="Reset password"
         onClose={closePasswordReset}
         initialFocusRef={passwordInputRef}
+        className="reset-password-modal"
         footer={(
-          <>
+          <div className="reset-password-modal__actions">
             <button type="button" className="modal-button modal-button--secondary" onClick={closePasswordReset} disabled={isResettingPassword}>Cancel</button>
             <button type="submit" form="reset-password-form" className="modal-button modal-button--primary" disabled={isResettingPassword}>
               {isResettingPassword ? 'Resetting...' : 'Reset password'}
             </button>
-          </>
+          </div>
         )}
       >
         <form id="reset-password-form" className="reset-password-form" autoComplete="off" onSubmit={handleResetPassword}>
@@ -339,23 +812,39 @@ export default function AdminPanel({ API }) {
       </Modal>
       <Modal
         open={Boolean(pendingAction)}
-        title={pendingAction?.type === 'delete' ? 'Delete user' : pendingAction?.type === 'status' ? `${pendingAction?.isActive ? 'Activate' : 'Deactivate'} user` : 'Change user role'}
+        title={
+          pendingAction?.type === 'delete' ? 'Delete user'
+            : pendingAction?.type === 'delete-org' ? 'Delete organization'
+              : pendingAction?.type === 'delete-branch' ? 'Delete branch'
+                : 'Change user role'
+        }
         onClose={() => setPendingAction(null)}
         footer={(
           <>
             <button type="button" className="modal-button modal-button--secondary" onClick={() => setPendingAction(null)}>Cancel</button>
             <button
               type="button"
-              className={pendingAction?.type === 'delete' || pendingAction?.type === 'status' && !pendingAction?.isActive ? 'modal-button btn-delete' : 'modal-button modal-button--primary'}
-              onClick={() => pendingAction?.type === 'delete' ? handleDeleteUser(pendingAction.user.id) : pendingAction?.type === 'status' ? handleUpdateStatus(pendingAction.user, pendingAction.isActive) : handleUpdateRole(pendingAction.user.id, pendingAction.role)}
+              className={['delete', 'delete-org', 'delete-branch'].includes(pendingAction?.type) ? 'modal-button btn-delete' : 'modal-button modal-button--primary'}
+              onClick={() => {
+                if (pendingAction?.type === 'delete') handleDeleteUser(pendingAction.user.id);
+                else if (pendingAction?.type === 'delete-org') handleDeleteOrganization(pendingAction.organization.id);
+                else if (pendingAction?.type === 'delete-branch') handleDeleteBranch(pendingAction.branch.id);
+                else handleUpdateRole(pendingAction.user.id, pendingAction.role);
+              }}
             >
-              {pendingAction?.type === 'delete' ? 'Delete user' : pendingAction?.type === 'status' ? pendingAction.isActive ? 'Activate user' : 'Deactivate user' : 'Change role'}
+              {pendingAction?.type === 'delete' ? 'Delete user'
+                : pendingAction?.type === 'delete-org' ? 'Delete organization'
+                  : pendingAction?.type === 'delete-branch' ? 'Delete branch'
+                    : 'Change role'}
             </button>
           </>
         )}
       >
         <p className="confirmation-copy">
-          {pendingAction?.type === 'delete' ? <>Permanently delete <strong>{pendingAction?.user.username}</strong>?</> : pendingAction?.type === 'status' ? <>{pendingAction.isActive ? 'Activate' : 'Deactivate'} <strong>{pendingAction.user.username}</strong>? {pendingAction.isActive ? 'They will be able to sign in again.' : 'They will not be able to sign in until reactivated.'}</> : <>Change <strong>{pendingAction?.user.username}</strong> from {pendingAction?.user.role} to <strong>{pendingAction?.role}</strong>?</>}
+          {pendingAction?.type === 'delete' && <>Remove <strong>{pendingAction?.user.username}</strong> from the app? The account stays stored in the database.</>}
+          {pendingAction?.type === 'delete-org' && <>Remove organization <strong>{pendingAction?.organization.organization_name}</strong> from the app? It stays stored in the database.</>}
+          {pendingAction?.type === 'delete-branch' && <>Remove branch <strong>{pendingAction?.branch.branch_name}</strong> from the app? It stays stored in the database.</>}
+          {pendingAction?.type === 'role' && <>Change <strong>{pendingAction?.user.username}</strong> from {pendingAction?.user.role} to <strong>{pendingAction?.role}</strong>?</>}
         </p>
       </Modal>
     </div>

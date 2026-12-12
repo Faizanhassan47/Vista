@@ -1808,7 +1808,7 @@ function AnnotationForm({ title, values, calibration, onSubmit, onCancel, saving
     <label>Label<input name="label" required maxLength={120} defaultValue={values.label} autoFocus /></label>
     <label>Note<textarea name="note" maxLength={2000} defaultValue={values.note} rows={2} /></label>
     <label>Category<select name="category" defaultValue={values.category || 'Pathologist'}><option>Pathologist</option><option>QC</option><option>Research</option><option>Imported</option><option>AI correction</option></select></label>
-    <label>Status<select name="annotation_status" defaultValue={values.annotation_status || 'Active'}><option>Active</option><option>Resolved</option><option>Excluded</option><option>Corrected</option></select></label>
+    <label>Status<select name="annotation_status" defaultValue={values.annotation_status || 'Active'}><option>Active</option><option>Resolved</option></select></label>
     <section className="annotation-measurements" aria-label="Automatic physical measurements">
       <header><strong>Automatic measurement</strong><span>Read-only</span></header>
       {measurements.map((measurement) => <div key={measurement.label}><span>{measurement.label}</span><output>{measurement.value}</output></div>)}

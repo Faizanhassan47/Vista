@@ -139,12 +139,6 @@
     gap: var(--spacing-md);
 }
 
-.patient-overview__columns {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--spacing-md);
-}
-
 .patient-profile__section,
 .patient-data-card,
 .patient-profile__toolbar,
@@ -247,6 +241,21 @@
     display: block;
     margin-top: var(--spacing-xs);
     color: var(--color-text-muted);
+}
+
+.patient-summary-list a {
+    display: grid;
+    gap: 2px;
+    text-decoration: none;
+}
+
+.patient-stat-card__value {
+    display: block;
+    margin: var(--spacing-sm) 0;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--color-text);
+    line-height: 1.1;
 }
 
 .patient-overview__summary-note,

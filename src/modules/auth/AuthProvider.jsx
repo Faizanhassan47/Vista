@@ -15,11 +15,24 @@ export const AuthProvider = ({ children }) => {
   const userRef = useRef(user);
   userRef.current = user;
 
+  const restoreSession = async (signal) => {
+    // Rotate access_token from the HttpOnly refresh_token cookie on every reload.
+    const refreshRes = await authApi.refresh(signal);
+    if (refreshRes.ok) {
+      const meRes = await authApi.meRaw(signal);
+      if (!meRes.ok) return null;
+      return meRes.json();
+    }
+    // Fallback for sessions created before refresh cookies existed.
+    const meRes = await authApi.meRaw(signal);
+    if (!meRes.ok) return null;
+    return meRes.json();
+  };
+
   const checkAuth = async () => {
     try {
-      const res = await authApi.meRaw();
-      if (res.ok) {
-        const data = await res.json();
+      const data = await restoreSession();
+      if (data) {
         setUser(data);
         return true;
       }
@@ -39,15 +52,10 @@ export const AuthProvider = ({ children }) => {
     const timeout = window.setTimeout(() => controller.abort(), 12000);
 
     setSessionExpired(false);
-    authApi.meRaw(controller.signal)
-      .then(async (res) => {
+    restoreSession(controller.signal)
+      .then((data) => {
         if (!mounted) return;
-        if (res.ok) {
-          const data = await res.json();
-          if (mounted) setUser(data);
-        } else if (mounted) {
-          setUser(null);
-        }
+        setUser(data);
       })
       .catch(() => {
         if (mounted) setUser(null);

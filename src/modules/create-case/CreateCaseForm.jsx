@@ -38,14 +38,18 @@ export default function CreateCaseForm({
   const createdBy = user?.display_name || user?.username || 'Not signed in';
 
   useEffect(() => {
+    if (!selectedPatient?.id) {
+      setGeneratedCaseId('');
+      return undefined;
+    }
     const controller = new AbortController();
-    caseService.nextId(controller.signal)
+    caseService.nextId(selectedPatient.id, controller.signal)
       .then((data) => setGeneratedCaseId(data.case_id))
       .catch((error) => {
         if (error.name !== 'AbortError') setGeneratedCaseId('');
       });
     return () => controller.abort();
-  }, []);
+  }, [selectedPatient?.id]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setDeviceNow(formatDeviceDateTime()), 1000);
@@ -61,13 +65,6 @@ export default function CreateCaseForm({
   };
 
   const removeFile = (fileToRemove) => setFiles((current) => current.filter((file) => file !== fileToRemove));
-  const radiologyFile = (file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name);
-  const radiologyCount = files.filter(radiologyFile).length;
-  const detailLabel = files.length === 0 || (radiologyCount > 0 && radiologyCount < files.length)
-    ? 'Specimen / Examination Details (Optional)'
-    : radiologyCount === files.length
-      ? 'Examination Details (Optional)'
-      : 'Specimen Details (Optional)';
 
   return (
     <section className="create-case-page">
@@ -77,7 +74,17 @@ export default function CreateCaseForm({
           <div className="create-case-page__details">
             <div className="create-case-page__case-id">
               <label htmlFor="create-case-id">Case ID</label>
-              <div><input id="create-case-id" name="case_id" value={generatedCaseId} readOnly required aria-label="Next case ID, assigned when submitted" /></div>
+              <div>
+                <input
+                  id="create-case-id"
+                  name="case_id"
+                  value={generatedCaseId || (selectedPatient ? 'Generating…' : 'Select a patient first')}
+                  readOnly
+                  required={Boolean(generatedCaseId)}
+                  aria-label="Next case ID, assigned when submitted"
+                />
+                {selectedPatient?.id != null && <input type="hidden" name="patient_id" value={selectedPatient.id} />}
+              </div>
             </div>
             <div className="create-case-page__row create-case-page__patient">
               <span>Patient ID *</span>
@@ -103,7 +110,6 @@ export default function CreateCaseForm({
               </select>
             </label>
             <label className="create-case-page__row"><span>Image / Slide Name</span><input name="slide_label" defaultValue="Slide 1" maxLength={120} aria-label="Image / Slide Name" /></label>
-            <label className="create-case-page__row"><span>{detailLabel}</span><input name="specimen_description" placeholder="Optional specimen details" aria-label={detailLabel} /></label>
             <div className="create-case-page__row">
               <span>Created by</span>
               <output>{createdBy}</output>

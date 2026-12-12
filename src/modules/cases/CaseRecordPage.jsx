@@ -98,7 +98,6 @@ export default function CaseRecordPage() {
             <label className="create-case-page__row"><span>Assigned Pathologist</span><input value={caseItem.reviewer || 'Unassigned'} readOnly /></label>
             <label className="create-case-page__row"><span>Associated Slides</span><input value={slides.length ? String(slides.length).padStart(2, '0') : ''} readOnly /></label>
             <label className="create-case-page__row"><span>Image / Slide Name</span><input value={slide?.label || ''} readOnly aria-label="Image / Slide Name" /></label>
-            <label className="create-case-page__row"><span>{detailLabel}</span><input value={slide?.specimen_description || ''} readOnly aria-label={detailLabel} /></label>
             <div className="create-case-page__row"><span>Created by</span><output>{caseItem.created_by || 'Not recorded'}</output></div>
             <div className="create-case-page__row"><span>Created at</span><time dateTime={caseItem.created_at || undefined}>{formatDeviceDateTime(caseItem.created_at)}</time></div>
           </div>

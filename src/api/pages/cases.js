@@ -3,7 +3,10 @@ import { apiRequest, apiRequestRaw } from '../request';
 
 export const casesApi = {
   list: (params = {}, signal) => apiRequest(endpoints.cases(), { query: params, signal }),
-  nextId: (signal) => apiRequest(endpoints.caseNextId(), { signal }),
+  nextId: (patientId, signal) => apiRequest(endpoints.caseNextId(), {
+    query: patientId != null ? { patient_id: patientId } : undefined,
+    signal,
+  }),
   get: (caseId, signal) => apiRequest(endpoints.case(caseId), { signal }),
   reviewers: (signal) => apiRequest(endpoints.reviewers(), { signal }),
   assignReviewer: (caseId, reviewer) => apiRequest(endpoints.caseReviewer(caseId), {

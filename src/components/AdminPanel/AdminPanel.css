@@ -3,6 +3,40 @@
   animation: fade-in 0.3s ease-out;
 }
 
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-8);
+}
+
+.admin-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 var(--space-5);
+  color: var(--text-muted);
+  background: var(--bg-inner);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.admin-tabs__tab:hover {
+  color: var(--text-main);
+  border-color: var(--border-interactive);
+}
+
+.admin-tabs__tab--active {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-inner));
+}
+
 .admin-panel h2 {
   display: flex;
   align-items: center;
@@ -63,6 +97,40 @@
   font: inherit;
   font-size: var(--font-size-input);
   transition: border-color var(--transition-fast);
+}
+
+.password-field {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.password-field input {
+  padding-right: 48px;
+}
+
+.password-field__visibility-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.password-field__visibility-toggle:hover {
+  color: var(--primary);
+  background: var(--surface-primary-soft);
 }
 
 .user-form input:hover,
@@ -306,33 +374,99 @@
   cursor: not-allowed;
 }
 
+.reset-password-modal.global-modal {
+  width: min(100%, 440px);
+}
+
+.reset-password-modal .global-modal__footer {
+  justify-content: flex-end;
+  padding: var(--space-5) var(--space-6);
+}
+
+.reset-password-modal__actions {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.reset-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .reset-password-form p {
-  margin: 0 0 var(--space-6);
+  margin: 0 0 var(--space-4);
   color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .reset-password-form label {
   display: block;
-  margin-bottom: var(--space-label-gap);
+  margin: 0 0 var(--space-label-gap);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
 
-.reset-password-form input {
+.reset-password-form__field {
+  position: relative;
+  display: block;
   width: 100%;
-  height: var(--control-height);
-  padding: 0 var(--space-4);
+}
+
+.reset-password-form__field input {
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 48px 0 var(--space-4);
   color: var(--text-main);
+  background: var(--surface-control, var(--color-surface-subtle));
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-sm);
   outline: none;
   font: inherit;
+  line-height: 1.4;
   box-sizing: border-box;
 }
 
-.reset-password-form input:focus {
+.reset-password-form__field input::placeholder {
+  color: var(--text-dim, var(--color-text-muted));
+  opacity: 1;
+}
+
+.reset-password-form__field input:focus {
   border-color: var(--primary);
+}
+
+.reset-password-form__visibility-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.reset-password-form__visibility-toggle:hover {
+  color: var(--primary);
+  background: var(--surface-primary-soft);
+}
+
+.reset-password-form .password-policy-hint {
+  margin: var(--space-2) 0 0;
 }
 
 .reset-password-form .reset-password-form__account {
@@ -481,7 +615,7 @@
 
 .admin-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }

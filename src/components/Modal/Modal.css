@@ -14,12 +14,14 @@
 }
 
 .global-modal {
+  width: min(100%, 520px);
   color: var(--text-main);
   background: var(--bg-inner);
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-md);
   outline: none;
   animation: modal-enter 160ms ease-out;
+  box-sizing: border-box;
 }
 
 .global-modal--wide {

@@ -3386,7 +3386,7 @@ body {
 /* Reference-style selected-case composition: slide rail, viewer, findings/AI panel. */
 .layout--case-review .multi-slide-card {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
   padding: 12px;
@@ -3454,7 +3454,8 @@ body {
 }
 
 .layout--case-review .tray-copy {
-  padding: 10px 26px 10px 9px;
+  padding: 8px 6px;
+  min-width: 0;
 }
 
 .layout--case-review .tray-edit,
@@ -3966,7 +3967,24 @@ body {
 }
 
 .layout--case-review .tray-copy {
-  padding: 10px 8px;
+  padding: 8px 6px;
+  gap: 3px;
+}
+
+.layout--case-review .tray-copy strong,
+.layout--case-review .tray-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout--case-review .tray-copy > span {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.layout--case-review .tray-dims {
+  font-weight: 500;
 }
 
 html[data-theme='dark'] .layout--case-review .tray-item {

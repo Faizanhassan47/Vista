@@ -8,7 +8,7 @@ const pages = {
   '/ai-features': ['AI Extensions', ''],
   '/patients': ['Patient Directory', ''],
   '/platform': ['Operations Control Center', ''],
-  '/admin': ['User management', ''],
+  '/admin': ['Organization management', ''],
   '/admin/settings': ['System settings', ''],
   '/admin/logs': ['Activity logs', ''],
   '/admin/ai-licensing': ['AI licensing', ''],

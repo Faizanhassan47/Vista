@@ -4,6 +4,7 @@ import { apiRequest, apiRequestRaw } from '../request';
 export const authApi = {
   me: (signal) => apiRequest(endpoints.authMe(), { signal }),
   meRaw: (signal) => apiRequestRaw(endpoints.authMe(), { signal }),
+  refresh: (signal) => apiRequestRaw(endpoints.authRefresh(), { method: 'POST', signal }),
   login: (formBody, signal) => apiRequestRaw(endpoints.authLogin(), {
     method: 'POST',
     body: formBody,

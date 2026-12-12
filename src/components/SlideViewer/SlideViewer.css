@@ -962,6 +962,13 @@
   background: var(--dicom-control-bg);
   color: var(--dicom-text);
   font-size: 0.85rem;
+  color-scheme: inherit;
+}
+
+.imaging-panel select option,
+.annotation-panel select option {
+  color: var(--dicom-text, var(--color-text, #253443));
+  background: var(--dicom-control-bg, var(--color-surface, #fff));
 }
 
 .imaging-panel input[type="range"],

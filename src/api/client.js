@@ -6,7 +6,8 @@ function cookieValue(name) {
   return entry ? decodeURIComponent(entry.slice(prefix.length)) : '';
 }
 
-export async function apiFetch(url, options = {}, hasRetriedCsrf = false) {
+export async function apiFetch(url, options = {}, retryState = {}) {
+  const { hasRetriedCsrf = false, hasRetriedRefresh = false } = retryState;
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
   const deviceHeaders = getDeviceHeaders();
@@ -24,24 +25,41 @@ export async function apiFetch(url, options = {}, hasRetriedCsrf = false) {
   if (options.signal?.aborted) {
     throw new DOMException('The operation was aborted.', 'AbortError');
   }
+  const apiPrefix = url.includes('/api/') ? url.slice(0, url.indexOf('/api/')) : '';
+  const isAuthBootstrap =
+    url.includes('/api/auth/login') ||
+    url.includes('/api/auth/refresh') ||
+    url.includes('/api/auth/logout');
+
   if (response.status === 403 && !hasRetriedCsrf && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const payload = await response.clone().json().catch(() => null);
     if (payload?.detail === 'Invalid CSRF token') {
-      const apiPrefix = url.includes('/api/') ? url.slice(0, url.indexOf('/api/')) : '';
-      const refreshResponse = await fetch(`${apiPrefix}/api/auth/me`, {
+      const csrfResponse = await fetch(`${apiPrefix}/api/auth/me`, {
         credentials: 'include',
         signal: options.signal,
       });
-      if (refreshResponse.ok) return apiFetch(url, options, true);
+      if (csrfResponse.ok) {
+        return apiFetch(url, options, { hasRetriedCsrf: true, hasRetriedRefresh });
+      }
     }
   }
-  if (response.status === 401) {
-    const isLoginEndpoint = url.includes('/api/auth/login');
-    if (!isLoginEndpoint) {
-      window.dispatchEvent(new CustomEvent('auth:unauthorized', {
-        detail: { url, status: response.status },
-      }));
+
+  if (response.status === 401 && !hasRetriedRefresh && !isAuthBootstrap) {
+    const refreshResponse = await fetch(`${apiPrefix}/api/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: options.signal,
+    });
+    if (refreshResponse.ok) {
+      return apiFetch(url, options, { hasRetriedCsrf, hasRetriedRefresh: true });
     }
+    window.dispatchEvent(new CustomEvent('auth:unauthorized', {
+      detail: { url, status: response.status },
+    }));
+  } else if (response.status === 401 && !isAuthBootstrap) {
+    window.dispatchEvent(new CustomEvent('auth:unauthorized', {
+      detail: { url, status: response.status },
+    }));
   }
   return response;
 }

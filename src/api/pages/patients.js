@@ -72,6 +72,7 @@ export const patientsApi = {
   documentUrl: (id, documentId) => `${API_BASE_URL}${endpoints.patientDocumentDownload(id, documentId)}`,
   timeline: (id, filters = {}, signal) => apiRequest(endpoints.patientTimeline(id), { query: filters, signal }),
   exportUrl: (id) => `${API_BASE_URL}${endpoints.patientExport(id)}`,
+  exportPdfUrl: (id) => `${API_BASE_URL}${endpoints.patientExportPdf(id)}`,
   importPreview: (document, confirm = false, signal) => apiRequest(endpoints.patientsImport(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

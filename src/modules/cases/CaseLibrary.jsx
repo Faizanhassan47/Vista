@@ -6,6 +6,7 @@ import { platformService } from '../../services/platformService';
 import Modal from '../../components/Modal/Modal';
 import { useAuth } from '../auth/AuthProvider';
 import { isAdministratorRole, isIntakeRole } from '../../config/roles';
+import { APP_URLS } from '../../routes/appUrls';
 import { notifyClinicalDataChanged } from '../../services/clinicalDataEvents';
 import Pagination from '../../components/Pagination/Pagination';
 import FilterBar from '../../components/FilterBar/FilterBar';
@@ -131,7 +132,7 @@ export default function CaseLibrary() {
 
   return <main className="case-library" id="main-content">
 
-    {canCreateCases && <div className="case-library__create-row"><Link to="/cases?createCase=1" className="case-library__create-reference">+ Create New Case</Link></div>}
+    {canCreateCases && <div className="case-library__create-row"><Link to={`${APP_URLS.cases}?createCase=1`} className="case-library__create-reference">+ Create New Case</Link></div>}
     <FilterBar title="Select Case" layout="case-reference" fields={[
       autocompleteField('Patient ID', patientIdFilter, setPatientIdFilter, patientIdSuggestions),
       autocompleteField('Patient Name', patientNameFilter, setPatientNameFilter, patientNameSuggestions),

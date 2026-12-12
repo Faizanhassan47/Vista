@@ -1,9 +1,8 @@
 /* oxlint-disable react/set-state-in-effect -- request effects intentionally publish async loading state */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowLeft, ClipboardList, Download, FilePlus2, FileText, FlaskConical, FolderOpen, History, Image, NotebookPen, Pencil, Plus, Trash2, Upload, UserRound } from 'lucide-react';
+import { Activity, Download, FolderOpen, Pencil, Trash2, UserRound } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import Empty from '../../components/EmptyState/EmptyState';
 import Field from '../../components/Field/Field';
 import Modal from '../../components/Modal/Modal';
 import { useAuth } from '../auth/AuthProvider';
@@ -12,65 +11,215 @@ import ReferenceTable from '../../components/ReferenceTable/ReferenceTable';
 import './PatientProfile.css';
 
 const tabs = [
-  ['overview', 'Overview', Activity], ['medical-history', 'Medical history', ClipboardList], ['cases', 'Case history', FolderOpen],
-  ['tests', 'Test history', FlaskConical], ['reports', 'Reports', FileText], ['slides', 'Digital slides', Image],
-  ['notes', 'Clinical notes', NotebookPen], ['documents', 'Documents', FilePlus2], ['timeline', 'Timeline', History],
+  ['overview', 'Overview', Activity],
+  ['cases', 'Case history', FolderOpen],
 ];
 const adminRoles = new Set(['System Administrator', 'Super Administrator']);
 const writableRoles = new Set(['System Administrator', 'Super Administrator', 'Laboratory Manager']);
-const clinicalRoles = new Set(['System Administrator', 'Super Administrator', 'Laboratory Manager']);
 const exportRoles = new Set(['System Administrator', 'Super Administrator', 'Laboratory Manager', 'Pathologist']);
-const historyFields = [
-  ['presentingComplaints', 'Presenting complaints'], ['pastMedicalHistory', 'Past medical history'], ['chronicConditions', 'Chronic conditions'],
-  ['surgicalHistory', 'Surgical history'], ['familyHistory', 'Family history'], ['allergies', 'Allergies'],
-  ['medications', 'Current medications'], ['riskFactors', 'Relevant risk factors'], ['clinicalObservations', 'Clinical observations'],
-];
 
 const formatDate = (value, dateOnly = false) => {
   if (!value) return 'Not recorded'; const parsed = new Date(value); if (Number.isNaN(parsed.getTime())) return String(value);
   return new Intl.DateTimeFormat(undefined, dateOnly ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' }).format(parsed);
 };
-const textList = (value) => value ? value.split('\n').map((item) => item.trim()).filter(Boolean) : [];
-const listText = (value) => Array.isArray(value) ? value.join('\n') : '';
 
 function LoadingPanel() { return <div className="patient-profile__loading"><span className="loading-spinner" /> Loading patient records…</div>; }
 function ErrorPanel({ error, retry }) { return <div className="patient-profile__error" role="alert"><strong>Unable to load this section</strong><span>{error}</span><button className="btn-control-secondary" onClick={retry}>Try again</button></div>; }
 
 function Overview({ profile }) {
-  const { patient, summary, medical_history: medical, recent_cases: cases, recent_tests: tests, recent_reports: reports, recent_timeline: timeline } = profile;
-  const history = medical.history || {};
-  return <div className="patient-overview">
-    <section className="patient-profile__section"><header><h2>Demographic summary</h2></header><dl className="patient-detail-grid"><div><dt>Date of birth</dt><dd>{formatDate(patient.date_of_birth, true)}{patient.age != null ? ` (${patient.age} years)` : ''}</dd></div><div><dt>Sex</dt><dd>{patient.sex || 'Not recorded'}</dd></div><div><dt>Gender identity</dt><dd>{patient.gender_identity || 'Not recorded'}</dd></div><div><dt>Blood group</dt><dd>{patient.blood_group || 'Not recorded'}</dd></div><div><dt>Phone</dt><dd>{patient.phone || 'Not recorded'}</dd></div><div><dt>Address</dt><dd>{patient.address || 'Not recorded'}</dd></div></dl></section>
-    <section className="patient-profile__section"><header><h2>Important medical history</h2><span>Revision {medical.revision_number || 0}</span></header><div className="patient-history-summary">{[['Allergies', history.allergies], ['Chronic conditions', history.chronicConditions], ['Previous surgeries', history.surgicalHistory], ['Current medications', history.medications], ['Family history', history.familyHistory]].map(([label, values]) => <article key={label}><h3>{label}</h3>{values?.length ? <ul>{values.map((value) => <li key={value}>{value}</li>)}</ul> : <p>None recorded</p>}</article>)}</div></section>
-    <div className="patient-overview__columns"><SummaryList title="Latest cases" items={cases} render={(item) => <Link to={`/cases?case=${item.id}`}>{item.case_id} · {item.status}</Link>} /><SummaryList title="Recent tests" items={tests} render={(item) => <span>{item.test_name}<small>{item.status} · {formatDate(item.event_at)}</small></span>} /><SummaryList title="Latest reports" items={reports} render={(item) => <a href={`/api/reports/${item.id}/pdf`}>Version {item.version} · {item.status}</a>} /></div>
-    <section className="patient-profile__section"><header><h2>Recent timeline</h2></header><TimelineList items={timeline} /></section>
-    <p className="patient-overview__summary-note">This summary contains {summary.total_cases} cases, {summary.total_tests} tests, {summary.total_finalized_reports} finalized reports, and {summary.total_slides} digital slides.</p>
-  </div>;
+  const { patient, summary, medical_history: medical, recent_cases: cases = [] } = profile;
+  const history = medical?.history || {};
+  const totalCases = summary?.total_cases ?? cases.length;
+  const completedCases = summary?.completed_cases
+    ?? cases.filter((item) => String(item.status || '').toLowerCase() === 'reviewed').length;
+  return (
+    <div className="patient-overview">
+      <section className="patient-profile__section">
+        <header><h2>Demographic summary</h2></header>
+        <dl className="patient-detail-grid">
+          <div><dt>Date of birth</dt><dd>{formatDate(patient.date_of_birth, true)}{patient.age != null ? ` (${patient.age} years)` : ''}</dd></div>
+          <div><dt>Gender</dt><dd>{patient.sex || 'Not recorded'}</dd></div>
+          <div><dt>Blood group</dt><dd>{patient.blood_group || 'Not recorded'}</dd></div>
+          <div><dt>Phone</dt><dd>{patient.phone || 'Not recorded'}</dd></div>
+          <div><dt>Address</dt><dd>{patient.address || 'Not recorded'}</dd></div>
+        </dl>
+      </section>
+      <div className="patient-overview__columns">
+        <SummaryList
+          title="Latest cases"
+          items={cases}
+          render={(item) => (
+            <Link to={`/cases?case=${item.id}`}>
+              <span>{item.case_id} · {item.status}</span>
+              <small>{formatDate(item.created_at)}</small>
+            </Link>
+          )}
+        />
+        <StatCard title="Total patient cases" value={totalCases} detail="All cases linked to this patient" />
+        <StatCard title="Completed cases" value={completedCases} detail="Cases marked Reviewed" />
+      </div>
+    </div>
+  );
 }
-function SummaryList({ title, items, render }) { return <section className="patient-profile__section"><header><h2>{title}</h2></header>{items.length ? <div className="patient-summary-list">{items.map((item) => <div key={item.id}>{render(item)}</div>)}</div> : <p className="patient-empty-copy">No records.</p>}</section>; }
-function TimelineList({ items }) { return items.length ? <ol className="patient-timeline">{items.map((item, index) => <li key={`${item.event_type}-${item.record_id}-${index}`}><span className="patient-timeline__marker" /><div><strong>{item.event_type}</strong><p>{item.description}</p><small>{formatDate(item.event_at)}{item.actor ? ` · ${item.actor}` : ''}</small>{item.record_type === 'case' && <Link to={`/?case=${item.record_id}`}>Open case</Link>}{item.record_type === 'slide' && <Link to={`/?slide=${item.record_id}`}>Open slide</Link>}{item.record_type === 'report' && <a href={`/api/reports/${item.record_id}/pdf`}>Open report</a>}</div></li>)}</ol> : <p className="patient-empty-copy">No timeline events.</p>; }
-
-function MedicalHistory({ patientId, canEdit }) {
-  const [data, setData] = useState(null); const [form, setForm] = useState({}); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [saving, setSaving] = useState(false);
-  const load = useCallback(async (signal) => { setLoading(true); setError(''); try { const result = await patientService.history(patientId, signal); setData(result); setForm(Object.fromEntries(historyFields.map(([key]) => [key, listText(result.history[key])]))); } catch (e) { if (e.name !== 'AbortError') setError(e.message); } finally { if (!signal?.aborted) setLoading(false); } }, [patientId]);
-  useEffect(() => { const controller = new AbortController(); load(controller.signal); return () => controller.abort(); }, [load]);
-  async function save(event) { event.preventDefault(); setSaving(true); try { const payload = Object.fromEntries(historyFields.map(([key]) => [key, textList(form[key])])); payload.additionalInformation = JSON.parse(event.currentTarget.elements.additional_information.value || '{}'); payload.change_reason = event.currentTarget.elements.change_reason.value; await patientService.saveHistory(patientId, payload); toast.success('Medical history saved'); await load(); } catch (e) { toast.error(e instanceof SyntaxError ? 'Additional information must be valid JSON' : e.message); } finally { setSaving(false); } }
-  if (loading) return <LoadingPanel />; if (error) return <ErrorPanel error={error} retry={() => load()} />;
-  return <section className="patient-profile__section"><header><div><h2>Medical and clinical history</h2><p>One item per line. Every save creates an immutable revision.</p></div><span>Revision {data.revision_number}</span></header><form className="patient-history-form" onSubmit={save}>{historyFields.map(([key, label]) => <Field key={key} label={label}><textarea value={form[key] || ''} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} rows={4} disabled={!canEdit} /></Field>)}<Field label="Additional information (JSON)"><textarea name="additional_information" defaultValue={JSON.stringify(data.history.additionalInformation || {}, null, 2)} rows={5} disabled={!canEdit} /></Field>{canEdit && <><Field label="Reason for change *"><input name="change_reason" required minLength={3} maxLength={1000} defaultValue="Clinical history update" /></Field><button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save medical history'}</button></>}</form>{data.revisions.length > 0 && <div className="patient-revisions"><h3>Revision history</h3>{data.revisions.map((revision) => <div key={revision.id}><strong>Revision {revision.revision_number}</strong><span>{revision.changed_by} · {formatDate(revision.created_at)}</span><small>{revision.change_reason}</small></div>)}</div>}</section>;
+function SummaryList({ title, items, render }) {
+  return (
+    <section className="patient-profile__section">
+      <header><h2>{title}</h2></header>
+      {items.length ? <div className="patient-summary-list">{items.map((item) => <div key={item.id}>{render(item)}</div>)}</div> : <p className="patient-empty-copy">No records.</p>}
+    </section>
+  );
+}
+function StatCard({ title, value, detail }) {
+  return (
+    <div></div>
+  );
 }
 
-function Cases({ patientId, canEdit }) { const [data, setData] = useState(null); const [search, setSearch] = useState(''); const [status, setStatus] = useState(''); const [dateFrom, setDateFrom] = useState(''); const [dateTo, setDateTo] = useState(''); const [error, setError] = useState(''); const load = useCallback(async (signal) => { try { setData(await patientService.cases(patientId, { search, status, date_from: dateFrom, date_to: dateTo }, signal)); setError(''); } catch (e) { if (e.name !== 'AbortError') setError(e.message); } }, [patientId, search, status, dateFrom, dateTo]); useEffect(() => { const c = new AbortController(); const t = setTimeout(() => load(c.signal), 200); return () => { clearTimeout(t); c.abort(); }; }, [load]); async function link(event) { event.preventDefault(); const form = event.currentTarget; try { await patientService.linkCase(patientId, { case_id: Number(form.case_id.value), accession_number: form.accession_number.value, order_id: form.order_id.value || null, priority: form.priority.value }); toast.success('Case linked'); form.reset(); await load(); } catch (e) { toast.error(e.message); } } if (error) return <ErrorPanel error={error} retry={() => load()} />; return <div className="patient-tab-stack"><section className="patient-profile__toolbar"><input aria-label="Search case history" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search case or accession" /><select aria-label="Filter case status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option>New</option><option>In Review</option><option>Reviewed</option></select><input aria-label="Cases from date" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /><input aria-label="Cases through date" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /><Link className="btn-primary route-link" to={`/create-case?patient=${patientId}`}>Create pathology case</Link></section>{canEdit && <form className="patient-inline-form" onSubmit={link}><strong>Link existing case</strong><input name="case_id" type="number" min="1" required placeholder="Internal case ID" /><input name="accession_number" required placeholder="Accession number" /><input name="order_id" placeholder="Order ID" /><select name="priority"><option>Routine</option><option>Urgent</option><option>Stat</option></select><button className="btn-control-secondary">Link case</button></form>} {!data ? <LoadingPanel /> : <DataTable headers={['Case', 'Type', 'Accession', 'Received', 'Specimens', 'Slides', 'Report', 'Pathologist', 'Status', 'Actions']} rows={data.items.map((item) => [item.case_id, item.file_type || 'Pathology', item.accession_number, formatDate(item.created_at), item.specimen_count, item.slide_count, item.report_status || 'No report', item.reviewer || 'Unassigned', item.status, <span className="patient-row-actions" key="actions"><Link to={`/cases?case=${item.id}`}>Case</Link>{item.first_slide_id && <Link to={`/cases?case=${item.id}&slide=${item.first_slide_id}`}>Slide</Link>}{item.latest_report_id && <a href={`/api/reports/${item.latest_report_id}/pdf`}>Report</a>}</span>])} empty="No linked cases." />}</div>; }
+function Cases({ patientId }) { const [data, setData] = useState(null); const [search, setSearch] = useState(''); const [status, setStatus] = useState(''); const [dateFrom, setDateFrom] = useState(''); const [dateTo, setDateTo] = useState(''); const [error, setError] = useState(''); const load = useCallback(async (signal) => { try { setData(await patientService.cases(patientId, { search, status, date_from: dateFrom, date_to: dateTo }, signal)); setError(''); } catch (e) { if (e.name !== 'AbortError') setError(e.message); } }, [patientId, search, status, dateFrom, dateTo]); useEffect(() => { const c = new AbortController(); const t = setTimeout(() => load(c.signal), 200); return () => { clearTimeout(t); c.abort(); }; }, [load]); if (error) return <ErrorPanel error={error} retry={() => load()} />; return <div className="patient-tab-stack"><section className="patient-profile__toolbar"><input aria-label="Search case history" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search case or accession" /><select aria-label="Filter case status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option>New</option><option>In Review</option><option>Reviewed</option></select><input aria-label="Cases from date" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /><input aria-label="Cases through date" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /><Link className="btn-primary route-link" to={`/create-case?patient=${patientId}`}>Create pathology case</Link></section> {!data ? <LoadingPanel /> : <DataTable headers={['Case', 'Received', 'Slides', 'Report', 'Pathologist', 'Status', 'Actions']} rows={data.items.map((item) => {
+  const caseCompleted = ['reviewed', 'completed'].includes(String(item.status || '').toLowerCase());
+  const reportLabel = caseCompleted ? (item.report_status || 'No report') : '—';
+  return [item.case_id, formatDate(item.created_at), item.slide_count, reportLabel, item.reviewer || 'Unassigned', item.status, <span className="patient-row-actions" key="actions"><Link to={`/cases?case=${item.id}`}>Case</Link>{item.first_slide_id && <Link to={`/cases?case=${item.id}&slide=${item.first_slide_id}`}>Slide</Link>}{caseCompleted && item.latest_report_id && <a href={`/api/reports/${item.latest_report_id}/pdf`}>Report</a>}</span>];
+})} empty="No linked cases." />}</div>; }
 
-function Tests({ patientId, canEdit }) { const [data, setData] = useState(null); const [open, setOpen] = useState(false); const load = useCallback(async (signal) => setData(await patientService.tests(patientId, {}, signal)), [patientId]); useEffect(() => { const c = new AbortController(); load(c.signal).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [load]); async function create(event) { event.preventDefault(); const f = event.currentTarget; try { await patientService.createTest(patientId, { test_identifier: f.test_identifier.value, test_name: f.test_name.value, test_category: f.test_category.value, status: f.status.value, order_date: f.order_date.value || null, summary_result: f.summary_result.value || null, source_system: f.source_system.value, results: f.analyte_name.value ? [{ analyte_name: f.analyte_name.value, result_value: f.result_value.value || null, unit: f.unit.value || null, reference_range: f.reference_range.value || null, result_type: 'Text' }] : [] }); toast.success('Test record added'); setOpen(false); await load(); } catch (e) { toast.error(e.message); } } return <div className="patient-tab-stack"><div className="patient-tab-heading"><div><h2>Test history</h2><p>Recorded pathology and authorized external laboratory results.</p></div>{canEdit && <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={15} />Add test</button>}</div>{!data ? <LoadingPanel /> : <DataTable headers={['Test ID', 'Test', 'Category', 'Order date', 'Status', 'Result', 'Source']} rows={data.items.map((item) => [item.test_identifier, item.test_name, item.test_category, formatDate(item.order_date), item.status, item.summary_result || 'Not recorded', item.source_system])} empty="No test records." />}<Modal open={open} title="Add test record" onClose={() => setOpen(false)} footer={null}><form className="patient-form" onSubmit={create}><div className="patient-form__grid"><Field label="Test ID *"><input name="test_identifier" required /></Field><Field label="Test name *"><input name="test_name" required /></Field><Field label="Category *"><input name="test_category" required /></Field><Field label="Status"><select name="status"><option>Ordered</option><option>Collected</option><option>In Progress</option><option>Preliminary</option><option>Final</option><option>Cancelled</option></select></Field><Field label="Order date"><input name="order_date" type="datetime-local" /></Field><Field label="Source system"><input name="source_system" defaultValue="Digital Pathology" required /></Field><Field label="Analyte"><input name="analyte_name" /></Field><Field label="Result"><input name="result_value" /></Field><Field label="Unit"><input name="unit" /></Field><Field label="Reference range"><input name="reference_range" /></Field></div><Field label="Summary result"><textarea name="summary_result" rows={3} /></Field><div className="patient-form__actions"><button type="button" className="btn-control-secondary" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary">Save test</button></div></form></Modal></div>; }
+function DataTable({ headers, rows, empty }) {
+  const records = rows.map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index]])));
+  return <ReferenceTable showOpen={false} rows={records} empty={empty} columns={headers.map((header) => ({ key: header, label: header, fit: true }))} />;
+}
 
-function Reports({ patientId }) { const [data, setData] = useState(null); useEffect(() => { const c = new AbortController(); patientService.reports(patientId, c.signal).then(setData).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [patientId]); if (!data) return <LoadingPanel />; return <DataTable headers={['Report', 'Case', 'Created', 'Finalized', 'Status', 'Reviewer', 'Version', 'Actions']} rows={data.map((item) => [`Report ${item.id}`, item.case_number, formatDate(item.created_at), formatDate(item.finalized_at), item.status, item.reviewer_name || 'Not assigned', item.version, <span className="patient-row-actions" key="actions"><a href={`/api/reports/${item.id}/pdf`}>PDF</a><Link to={`/?case=${item.case_id}`}>Open case</Link></span>])} empty="No linked reports." />; }
-function Slides({ patientId }) { const [data, setData] = useState(null); useEffect(() => { const c = new AbortController(); patientService.slides(patientId, c.signal).then(setData).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [patientId]); if (!data) return <LoadingPanel />; return <DataTable headers={['Slide', 'Case', 'Specimen', 'Stain', 'Format', 'Uploaded', 'Version', 'QC', 'Actions']} rows={data.map((item) => [item.slide_identifier || item.label, item.case_number, item.specimen_code || 'Not linked', item.stain || '—', item.format, formatDate(item.created_at), item.image_version || 1, item.qc_status || 'Pending', <span className="patient-row-actions" key="actions"><Link to={`/?case=${item.case_id}&slide=${item.id}`}>Open viewer</Link><Link to={`/?case=${item.case_id}&slide=${item.id}&compare=1`}>Compare</Link></span>])} empty="No linked digital slides." />; }
+export default function PatientProfile() {
+  const { patientId } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState('overview');
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const canAdmin = adminRoles.has(user?.role);
+  const canWrite = writableRoles.has(user?.role);
+  const canExport = exportRoles.has(user?.role);
+  const load = useCallback(async (signal) => {
+    setLoading(true);
+    try {
+      setProfile(await patientService.profile(patientId, signal));
+      setError('');
+    } catch (e) {
+      if (e.name !== 'AbortError') setError(e.message);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [patientId]);
+  useEffect(() => {
+    const c = new AbortController();
+    load(c.signal);
+    return () => c.abort();
+  }, [load]);
+  const currentPatient = profile?.patient;
+  const summary = profile?.summary;
+  async function update(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const payload = Object.fromEntries([...form.entries()].map(([key, value]) => [key, value || null]));
+    try {
+      await patientService.update(patientId, payload);
+      toast.success('Patient details updated');
+      setEditOpen(false);
+      await load();
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
+  async function removePatient() {
+    setDeleting(true);
+    try {
+      await patientService.delete(patientId);
+      toast.success('Patient profile deleted');
+      navigate('/patients');
+    } catch (e) {
+      toast.error(e.message);
+      setDeleting(false);
+    }
+  }
+  const content = useMemo(() => {
+    if (!profile) return null;
+    if (activeTab === 'cases') return <Cases patientId={patientId} />;
+    return <Overview profile={profile} />;
+  }, [activeTab, profile, patientId, canWrite]);
 
-function Notes({ patientId, canEdit }) { const [data, setData] = useState(null); const [text, setText] = useState(''); const [type, setType] = useState('Clinical'); const [editing, setEditing] = useState(null); const load = useCallback(async (signal) => setData(await patientService.notes(patientId, {}, signal)), [patientId]); useEffect(() => { const c = new AbortController(); load(c.signal).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [load]); async function add(event) { event.preventDefault(); try { await patientService.createNote(patientId, { note_type: type, note_text: text }); setText(''); toast.success('Clinical note added'); await load(); } catch (e) { toast.error(e.message); } } async function revise(event) { event.preventDefault(); const form = event.currentTarget; try { await patientService.updateNote(patientId, editing.id, { note_text: form.note_text.value, change_reason: form.change_reason.value }); toast.success('Clinical note revised'); setEditing(null); await load(); } catch (e) { toast.error(e.message); } } return <div className="patient-tab-stack">{canEdit && <form className="patient-note-form" onSubmit={add}><select value={type} onChange={(e) => setType(e.target.value)}><option>Clinical</option><option>Consultation</option><option>Follow-up</option></select><textarea value={text} onChange={(e) => setText(e.target.value)} required maxLength={20000} rows={3} placeholder="Add a clinical note" /><button className="btn-primary">Add note</button></form>}{!data ? <LoadingPanel /> : data.length ? <div className="patient-note-list">{data.map((item) => <article key={item.id}><header><strong>{item.note_type}</strong><span>Revision {item.revision_number}</span></header><p>{item.note_text}</p><footer>{item.created_by} · {formatDate(item.created_at)}{canEdit && <button className="patient-note-edit" onClick={() => setEditing(item)}>Revise note</button>}</footer></article>)}</div> : <Empty icon={NotebookPen} title="No clinical notes" text="Authorized users can add the first note." />}<Modal open={Boolean(editing)} title="Revise clinical note" onClose={() => setEditing(null)} footer={null}>{editing && <form className="patient-form" onSubmit={revise}><Field label="Clinical note"><textarea name="note_text" defaultValue={editing.note_text} required rows={5} /></Field><Field label="Reason for revision *"><input name="change_reason" required minLength={3} /></Field><div className="patient-form__actions"><button type="button" className="btn-control-secondary" onClick={() => setEditing(null)}>Cancel</button><button className="btn-primary">Save revision</button></div></form>}</Modal></div>; }
+  if (loading) return <main className="patient-profile"><LoadingPanel /></main>;
+  if (error) return <main className="patient-profile"><ErrorPanel error={error} retry={() => load()} /></main>;
 
-function Documents({ patientId, canEdit }) { const [data, setData] = useState(null); const load = useCallback(async (signal) => setData(await patientService.documents(patientId, signal)), [patientId]); useEffect(() => { const c = new AbortController(); load(c.signal).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [load]); async function upload(event) { event.preventDefault(); const form = event.currentTarget; try { await patientService.uploadDocument(patientId, new FormData(form)); toast.success('Document uploaded'); form.reset(); await load(); } catch (e) { toast.error(e.message); } } return <div className="patient-tab-stack">{canEdit && <form className="patient-inline-form patient-document-form" onSubmit={upload}><select name="document_type" aria-label="Document type"><option>Referral</option><option>External report</option><option>Laboratory document</option><option>Clinical documentation</option></select><input name="description" placeholder="Description" maxLength={1000} /><input name="file" type="file" accept="application/pdf,image/jpeg,image/png,text/plain" required /><button className="btn-primary"><Upload size={15} />Upload</button></form>}{!data ? <LoadingPanel /> : <DataTable headers={['Document', 'Type', 'Description', 'Size', 'Uploaded by', 'Date', 'Action']} rows={data.map((item) => [item.original_filename, item.document_type, item.description || '—', `${Math.ceil(item.file_size / 1024)} KB`, item.uploaded_by, formatDate(item.created_at), <a key="download" href={patientService.documentUrl(patientId, item.id)}>Download</a>])} empty="No documents." />}</div>; }
-
-function Timeline({ patientId }) { const [data, setData] = useState(null); const [type, setType] = useState(''); const [order, setOrder] = useState('desc'); useEffect(() => { const c = new AbortController(); patientService.timeline(patientId, { event_type: type, order, page_size: 100 }, c.signal).then(setData).catch((e) => e.name !== 'AbortError' && toast.error(e.message)); return () => c.abort(); }, [patientId, type, order]); return <div className="patient-tab-stack"><div className="patient-profile__toolbar"><select aria-label="Filter event type" value={type} onChange={(e) => setType(e.target.value)}><option value="">All event types</option><option>Patient registration</option><option>Case created</option><option>Slide uploaded</option><option>Report drafted</option><option>Report finalized</option><option>Test recorded</option><option>Clinical note added</option><option>AI research analysis</option></select><select aria-label="Timeline order" value={order} onChange={(e) => setOrder(e.target.value)}><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></div>{!data ? <LoadingPanel /> : <TimelineList items={data.items} />}</div>; }
-function DataTable({ headers, rows, empty }) { const records = rows.map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index]]))); return <ReferenceTable showOpen={false} rows={records} empty={empty} columns={headers.map((header) => ({ key: header, label: header, fit: true }))} />; }
-
-export default function PatientProfile() { const { patientId } = useParams(); const navigate = useNavigate(); const { user } = useAuth(); const [activeTab, setActiveTab] = useState('overview'); const [profile, setProfile] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [editOpen, setEditOpen] = useState(false); const [deleteOpen, setDeleteOpen] = useState(false); const [deleting, setDeleting] = useState(false); const canAdmin = adminRoles.has(user?.role); const canWrite = writableRoles.has(user?.role); const canClinical = clinicalRoles.has(user?.role); const canExport = exportRoles.has(user?.role); const load = useCallback(async (signal) => { setLoading(true); try { setProfile(await patientService.profile(patientId, signal)); setError(''); } catch (e) { if (e.name !== 'AbortError') setError(e.message); } finally { if (!signal?.aborted) setLoading(false); } }, [patientId]); useEffect(() => { const c = new AbortController(); load(c.signal); return () => c.abort(); }, [load]); const currentPatient = profile?.patient; const summary = profile?.summary; async function update(event) { event.preventDefault(); const form = new FormData(event.currentTarget); const payload = Object.fromEntries([...form.entries()].map(([key, value]) => [key, value || null])); try { await patientService.update(patientId, payload); toast.success('Patient details updated'); setEditOpen(false); await load(); } catch (e) { toast.error(e.message); } } async function removePatient() { setDeleting(true); try { await patientService.delete(patientId); toast.success('Patient profile deleted'); navigate('/patients'); } catch (e) { toast.error(e.message); setDeleting(false); } } const content = useMemo(() => { if (!profile) return null; switch (activeTab) { case 'overview': return <Overview profile={profile} />; case 'medical-history': return <MedicalHistory patientId={patientId} canEdit={canClinical} />; case 'cases': return <Cases patientId={patientId} canEdit={canWrite} />; case 'tests': return <Tests patientId={patientId} canEdit={canClinical} />; case 'reports': return <Reports patientId={patientId} />; case 'slides': return <Slides patientId={patientId} />; case 'notes': return <Notes patientId={patientId} canEdit={canClinical} />; case 'documents': return <Documents patientId={patientId} canEdit={canClinical} />; case 'timeline': return <Timeline patientId={patientId} />; default: return null; } }, [activeTab, profile, patientId, canClinical, canWrite]); if (loading) return <main className="patient-profile"><LoadingPanel /></main>; if (error) return <main className="patient-profile"><ErrorPanel error={error} retry={() => load()} /></main>; return <main id="main-content" className="patient-profile"><section className="patient-profile__identity"><div className="patient-profile__avatar"><UserRound /></div><div className="patient-profile__identity-main"><p className="page-eyebrow">Patient profile</p><h1>{currentPatient.display_label}</h1><div><span>{currentPatient.patient_identifier}</span>{currentPatient.cnic && <span>CNIC {currentPatient.cnic}</span>}{currentPatient.medical_record_number && <span>MRN {currentPatient.medical_record_number}</span>}<span>{currentPatient.status}</span></div></div><div className="patient-profile__actions">{canWrite && <button className="btn-control-secondary" onClick={() => setEditOpen(true)}><Pencil size={15} />Edit patient</button>}<Link to={`/create-case?patient=${patientId}`} className="btn-control-secondary route-link"><Plus size={15} />Create case</Link>{canExport && <a className="btn-primary" href={patientService.exportUrl(patientId)}><Download size={15} />Export JSON</a>}{canAdmin && <button className="btn-patient-delete" onClick={() => setDeleteOpen(true)}><Trash2 size={15} />Delete patient</button>}</div></section><section className="patient-profile__metrics"><div><span>Total cases</span><strong>{summary.total_cases}</strong></div><div><span>Recorded tests</span><strong>{summary.total_tests}</strong></div><div><span>Finalized reports</span><strong>{summary.total_finalized_reports}</strong></div><div><span>Digital slides</span><strong>{summary.total_slides}</strong></div></section><nav className="patient-profile__tabs" aria-label="Patient record sections">{tabs.map(([id, label, Icon]) => <button key={id} className={activeTab === id ? 'patient-profile__tab patient-profile__tab--active' : 'patient-profile__tab'} aria-current={activeTab === id ? 'page' : undefined} onClick={() => setActiveTab(id)}><Icon size={15} />{label}</button>)}</nav><section className="patient-profile__content">{content}</section><Modal open={editOpen} title="Edit patient details" onClose={() => setEditOpen(false)} footer={null}>{currentPatient && <form className="patient-form" onSubmit={update}><div className="patient-form__grid"><Field label="First name"><input name="first_name" defaultValue={currentPatient.first_name || ''} required /></Field><Field label="Last name"><input name="last_name" defaultValue={currentPatient.last_name || ''} required /></Field><Field label="CNIC"><input name="cnic" defaultValue={currentPatient.cnic || ''} inputMode="numeric" pattern="\d{13}" minLength={13} maxLength={13} title="CNIC must be exactly 13 digits" placeholder="13 digits, no dashes" /></Field><Field label="Medical record number"><input name="medical_record_number" defaultValue={currentPatient.medical_record_number || ''} /></Field><Field label="Date of birth"><input name="date_of_birth" type="date" defaultValue={currentPatient.date_of_birth || ''} /></Field><Field label="Sex"><select name="sex" defaultValue={currentPatient.sex || ''}><option value="">Not recorded</option><option>Male</option><option>Female</option></select></Field><Field label="Blood group"><input name="blood_group" defaultValue={currentPatient.blood_group || ''} /></Field><Field label="Phone"><input name="phone" defaultValue={currentPatient.phone || ''} /></Field><Field label="Status"><select name="status" defaultValue={currentPatient.status}><option>Active</option><option>Inactive</option><option>Deceased</option><option>Archived</option></select></Field></div><Field label="Address"><textarea name="address" defaultValue={currentPatient.address || ''} rows={3} /></Field><div className="patient-form__actions"><button type="button" className="btn-control-secondary" onClick={() => setEditOpen(false)}>Cancel</button><button className="btn-primary">Save changes</button></div></form>}</Modal><Modal open={deleteOpen} title="Delete patient profile" onClose={() => setDeleteOpen(false)} footer={null}><div className="patient-delete-dialog"><p>Are you sure you want to delete patient <strong>{currentPatient?.display_label}</strong> ({currentPatient?.patient_identifier})?</p><p className="patient-delete-warning">This action cannot be undone. All cases, slides, clinical notes, test history, documents, and medical history associated with this profile will be permanently removed from the database and storage.</p><div className="patient-delete-actions"><button type="button" className="btn-control-secondary" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</button><button type="button" className="btn-patient-delete-confirm" onClick={removePatient} disabled={deleting}>{deleting ? 'Deleting…' : 'Permanently delete patient'}</button></div></div></Modal></main>; }
+  return (
+    <main id="main-content" className="patient-profile">
+      <section className="patient-profile__identity">
+        <div className="patient-profile__avatar"><UserRound /></div>
+        <div className="patient-profile__identity-main">
+          <p className="page-eyebrow">Patient profile</p>
+          <h1>{currentPatient.display_label}</h1>
+          <div>
+            <span>{currentPatient.patient_identifier}</span>
+            {currentPatient.cnic && <span>CNIC {currentPatient.cnic}</span>}
+            <span>{currentPatient.status}</span>
+          </div>
+        </div>
+        <div className="patient-profile__actions">
+          {canWrite && <button className="btn-control-secondary" onClick={() => setEditOpen(true)}><Pencil size={15} />Edit patient</button>}
+          {canExport && <a className="btn-primary" href={patientService.exportPdfUrl(patientId)}><Download size={15} />Export PDF</a>}
+          {canAdmin && <button className="btn-patient-delete" onClick={() => setDeleteOpen(true)}><Trash2 size={15} />Delete patient</button>}
+        </div>
+      </section>
+      <section className="patient-profile__metrics">
+        <div><span>Total patient cases</span><strong>{summary.total_cases}</strong></div>
+        <div><span>Completed cases</span><strong>{summary.completed_cases ?? 0}</strong></div>
+        <div><span>Finalized reports</span><strong>{summary.total_finalized_reports}</strong></div>
+        <div><span>Digital slides</span><strong>{summary.total_slides}</strong></div>
+      </section>
+      <nav className="patient-profile__tabs" aria-label="Patient record sections">
+        {tabs.map(([id, label, Icon]) => (
+          <button
+            key={id}
+            className={activeTab === id ? 'patient-profile__tab patient-profile__tab--active' : 'patient-profile__tab'}
+            aria-current={activeTab === id ? 'page' : undefined}
+            onClick={() => setActiveTab(id)}
+          >
+            <Icon size={15} />{label}
+          </button>
+        ))}
+      </nav>
+      <section className="patient-profile__content">{content}</section>
+      <Modal open={editOpen} title="Edit patient details" onClose={() => setEditOpen(false)} footer={null}>
+        {currentPatient && (
+          <form className="patient-form" onSubmit={update}>
+            <div className="patient-form__grid">
+              <Field label="First name"><input name="first_name" defaultValue={currentPatient.first_name || ''} required /></Field>
+              <Field label="Last name"><input name="last_name" defaultValue={currentPatient.last_name || ''} required /></Field>
+              <Field label="CNIC"><input name="cnic" defaultValue={currentPatient.cnic || ''} inputMode="numeric" pattern="\d{13}" minLength={13} maxLength={13} title="CNIC must be exactly 13 digits" placeholder="13 digits, no dashes" /></Field>
+              <Field label="Date of birth"><input name="date_of_birth" type="date" defaultValue={currentPatient.date_of_birth || ''} /></Field>
+              <Field label="Gender"><select name="sex" defaultValue={currentPatient.sex || ''}><option value="">Not recorded</option><option>Male</option><option>Female</option></select></Field>
+              <Field label="Blood group"><input name="blood_group" defaultValue={currentPatient.blood_group || ''} /></Field>
+              <Field label="Phone"><input name="phone" defaultValue={currentPatient.phone || ''} /></Field>
+              <Field label="Status"><select name="status" defaultValue={currentPatient.status}><option>Active</option><option>Inactive</option><option>Deceased</option><option>Archived</option></select></Field>
+            </div>
+            <Field label="Address"><textarea name="address" defaultValue={currentPatient.address || ''} rows={3} /></Field>
+            <div className="patient-form__actions">
+              <button type="button" className="btn-control-secondary" onClick={() => setEditOpen(false)}>Cancel</button>
+              <button className="btn-primary">Save changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      <Modal open={deleteOpen} title="Delete patient profile" onClose={() => setDeleteOpen(false)} footer={null}>
+        <div className="patient-delete-dialog">
+          <p>Are you sure you want to delete patient <strong>{currentPatient?.display_label}</strong> ({currentPatient?.patient_identifier})?</p>
+          <p className="patient-delete-warning">This action cannot be undone. All cases, slides, and related records for this profile will be permanently removed.</p>
+          <div className="patient-delete-actions">
+            <button type="button" className="btn-control-secondary" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</button>
+            <button type="button" className="btn-patient-delete-confirm" onClick={removePatient} disabled={deleting}>{deleting ? 'Deleting…' : 'Permanently delete patient'}</button>
+          </div>
+        </div>
+      </Modal>
+    </main>
+  );
+}

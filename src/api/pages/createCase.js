@@ -2,7 +2,10 @@ import { endpoints } from '../endpoints';
 import { apiRequest, apiRequestRaw } from '../request';
 
 export const createCaseApi = {
-  nextId: (signal) => apiRequest(endpoints.caseNextId(), { signal }),
+  nextId: (patientId, signal) => apiRequest(endpoints.caseNextId(), {
+    query: patientId != null ? { patient_id: patientId } : undefined,
+    signal,
+  }),
   reviewers: (signal) => apiRequest(endpoints.reviewers(), { signal }),
   create: (formData, signal) => apiRequestRaw(endpoints.cases(), { method: 'POST', body: formData, signal }),
   abortCreate: (caseId, signal) => apiRequestRaw(endpoints.caseAbortCreate(caseId), { method: 'DELETE', signal }),

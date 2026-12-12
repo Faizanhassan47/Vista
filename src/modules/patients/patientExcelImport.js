@@ -15,7 +15,7 @@ const FIELD_ALIASES = {
   status: ['status', 'patientstatus'],
 };
 
-const SEX_VALUES = { f: 'Female', female: 'Female', m: 'Male', male: 'Male', intersex: 'Intersex', unknown: 'Unknown', notstated: 'Not stated' };
+const SEX_VALUES = { f: 'Female', female: 'Female', m: 'Male', male: 'Male' };
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const STATUS_VALUES = { active: 'Active', inactive: 'Inactive', deceased: 'Deceased' };
 const MAX_ROWS = 500;

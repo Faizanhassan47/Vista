@@ -8,6 +8,7 @@ export const endpoints = {
   authMe: () => '/api/auth/me',
   authLogin: () => '/api/auth/login',
   authLogout: () => '/api/auth/logout',
+  authRefresh: () => '/api/auth/refresh',
   authPasswordPolicy: () => '/api/auth/password-policy',
 
   // Status / branding
@@ -28,6 +29,10 @@ export const endpoints = {
   userRole: (id) => `/api/users/${id}/role`,
   userStatus: (id) => `/api/users/${id}/status`,
   userPassword: (id) => `/api/users/${id}/password`,
+  organizations: () => '/api/organizations',
+  organization: (id) => `/api/organizations/${id}`,
+  organizationBranches: () => '/api/organization-branches',
+  organizationBranch: (id) => `/api/organization-branches/${id}`,
 
   // Cases
   cases: () => '/api/cases',
@@ -144,6 +149,7 @@ export const endpoints = {
   patientDocumentDownload: (id, documentId) => `/api/patients/${id}/documents/${documentId}/download`,
   patientTimeline: (id) => `/api/patients/${id}/timeline`,
   patientExport: (id) => `/api/patients/${id}/export`,
+  patientExportPdf: (id) => `/api/patients/${id}/export.pdf`,
 
   // Reports
   report: (id) => `/api/reports/${id}`,

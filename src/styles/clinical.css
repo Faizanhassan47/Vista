@@ -1022,11 +1022,19 @@ textarea,
 .report-panel textarea,
 .report-panel select,
 .annotation-form input,
-.annotation-form textarea {
+.annotation-form textarea,
+.annotation-form select {
   color: var(--color-text);
   background: var(--color-surface-subtle);
   border-color: var(--color-border-strong);
-  color-scheme: dark;
+  color-scheme: inherit;
+}
+
+.annotation-form select option,
+.report-panel select option,
+.annotation-panel select option {
+  color: var(--color-text);
+  background: var(--color-surface);
 }
 
 input::placeholder,
