@@ -252,6 +252,16 @@
   border-color: var(--color-text-muted);
 }
 
+.create-case-page__dropzone--required {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+}
+
+.create-case-page__upload-hint {
+  margin: 8px 0 0;
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
 .create-case-page__dropzone > svg {
   margin-bottom: 3px;
 }

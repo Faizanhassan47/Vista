@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
-import { isAdministratorRole, isProtectedSuperAdmin, SUPER_ADMIN_ROLE } from '../../config/roles';
+import { getUserAccess, isAdministratorRole, SUPER_ADMIN_ROLE } from '../../config/roles';
 import './Dashboard.css';
 
 function CardIcon({ children }) {
@@ -31,20 +31,21 @@ const workspaceCards = [
   ['Help Center', '/help', icons.help],
 ];
 const adminCards = [
-  ['Organization Management', '/admin', icons.organization],
-  ['AI Models Management', '/admin/ai-features', icons.models],
-  ['AI Licensing', '/admin/ai-licensing', icons.licensing],
-  ['System Logs', '/admin/logs', icons.logs],
+  ['Organization Management', '/admin', icons.organization, 'adminUsers'],
+  ['AI Models Management', '/admin/ai-features', icons.models, 'adminAiFeatures'],
+  ['AI Licensing', '/admin/ai-licensing', icons.licensing, 'adminAiLicensing'],
+  ['System Logs', '/admin/logs', icons.logs, 'adminLogs'],
 ];
 
 function DashboardCard({ label, to, Icon, className = '' }) { return <Link className={`dashboard-card ${className}`} to={to}><strong>{label}</strong><Icon /></Link>; }
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const access = getUserAccess(user);
   const canOperate = ['Laboratory Manager', 'System Administrator', SUPER_ADMIN_ROLE].includes(user?.role);
-  const canManage = isAdministratorRole(user?.role);
-  const canManageModels = user?.role === SUPER_ADMIN_ROLE || isProtectedSuperAdmin(user?.username);
+  const visibleAdminCards = adminCards.filter(([, , , capability]) => access[capability]);
+  const canManage = isAdministratorRole(user?.role) && visibleAdminCards.length > 0;
   return <main className="dashboard-home" id="main-content">
-    <section className="dashboard-home__content"><div className="dashboard-home__grid">{workspaceCards.map(([label, to, Icon]) => { if (label === 'Patient Directory' && user?.role === 'Pathologist') return null; if (label === 'Operations' && !canOperate) return null; return <DashboardCard key={label} label={label} to={to} Icon={Icon} />; })}</div>{canManage && <><h2>System Administration</h2><div className="dashboard-home__grid dashboard-home__grid--admin">{adminCards.map(([label, to, Icon]) => { if (label === 'AI Models Management' && !canManageModels) return null; return <DashboardCard key={label} label={label} to={to} Icon={Icon} />; })}</div></>}</section>
+    <section className="dashboard-home__content"><div className="dashboard-home__grid">{workspaceCards.map(([label, to, Icon]) => { if (label === 'Patient Directory' && user?.role === 'Pathologist') return null; if (label === 'Operations' && !canOperate) return null; return <DashboardCard key={label} label={label} to={to} Icon={Icon} />; })}</div>{canManage && <><h2>System Administration</h2><div className="dashboard-home__grid dashboard-home__grid--admin">{visibleAdminCards.map(([label, to, Icon]) => <DashboardCard key={label} label={label} to={to} Icon={Icon} />)}</div></>}</section>
   </main>;
 }

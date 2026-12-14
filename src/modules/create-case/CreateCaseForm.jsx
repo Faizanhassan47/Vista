@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { CloudUpload, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import PatientPicker from '../../components/PatientPicker/PatientPicker';
@@ -65,11 +66,30 @@ export default function CreateCaseForm({
   };
 
   const removeFile = (fileToRemove) => setFiles((current) => current.filter((file) => file !== fileToRemove));
+  const canSubmit = Boolean(selectedPatient && generatedCaseId && files.length && !busy);
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!selectedPatient) {
+      toast.error('Select a patient before creating a case.');
+      return;
+    }
+    if (!generatedCaseId) {
+      toast.error('Case ID is not ready yet. Select a patient and try again.');
+      return;
+    }
+    if (!files.length) {
+      toast.error('Upload at least one image or slide file before creating a case.');
+      return;
+    }
+    onSubmit(event, files);
+  };
 
   return (
     <section className="create-case-page">
       <h1>Create New Case</h1>
-      <form className="create-case-page__grid" onSubmit={(event) => onSubmit(event, files)}>
+      <form className="create-case-page__grid" onSubmit={handleSubmit} noValidate>
         <div className="create-case-page__main">
           <div className="create-case-page__details">
             <div className="create-case-page__case-id">
@@ -121,7 +141,7 @@ export default function CreateCaseForm({
           </div>
           <div className="create-case-page__actions">
             <Link className="create-case-page__cancel" to="/case-library">Cancel</Link>
-            <button className="btn-primary" type="submit" disabled={busy || !selectedPatient || !generatedCaseId || !files.length}>
+            <button className="btn-primary" type="submit" disabled={!canSubmit} title={!files.length ? 'Upload an image first' : undefined}>
               {busy ? 'Submitting…' : 'Submit'}
             </button>
           </div>
@@ -130,11 +150,11 @@ export default function CreateCaseForm({
         <div className="create-case-page__side">
           <section className="create-case-page__uploads" aria-labelledby="create-case-upload-title">
             <header>
-              <strong id="create-case-upload-title">Upload files</strong>
-              <span>Select and upload the files</span>
+              <strong id="create-case-upload-title">Upload files *</strong>
+              <span>At least one image or slide is required</span>
             </header>
             <label
-              className="create-case-page__dropzone"
+              className={`create-case-page__dropzone${!files.length ? ' create-case-page__dropzone--required' : ''}`}
               onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
               onDragOver={(event) => event.preventDefault()}
               onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
@@ -151,15 +171,17 @@ export default function CreateCaseForm({
                 name="image"
                 type="file"
                 multiple
+                required
                 accept=".svs,.tif,.tiff,.ndpi,.mrxs,.scn,.dcm,.nii,.nii.gz,.nrrd,.nhdr,image/jpeg,image/png"
                 onChange={(event) => { addFiles(event.target.files); event.target.value = ''; }}
                 disabled={busy}
               />
               <CloudUpload size={30} strokeWidth={1.5} aria-hidden="true" />
               <span>Choose a file or drag &amp; drop it here</span>
-              <small>WSI, DCM, NII, JPG and PNG formats</small>
+              <small>WSI, DCM, NII, JPG and PNG formats — required to create a case</small>
               <span className="create-case-page__browse" aria-hidden="true">Browse File</span>
             </label>
+            {!files.length && <p className="create-case-page__upload-hint" role="status">Upload at least one file before submitting.</p>}
           </section>
 
           <section className="create-case-page__attachments" aria-labelledby="create-case-attachments-title">

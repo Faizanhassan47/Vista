@@ -1,5 +1,5 @@
 import { endpoints } from '../endpoints';
-import { apiRequest } from '../request';
+import { apiRequest, apiRequestRaw } from '../request';
 import { API_BASE_URL } from '../../config';
 
 function normalizePatientUpdate(patient) {
@@ -73,6 +73,27 @@ export const patientsApi = {
   timeline: (id, filters = {}, signal) => apiRequest(endpoints.patientTimeline(id), { query: filters, signal }),
   exportUrl: (id) => `${API_BASE_URL}${endpoints.patientExport(id)}`,
   exportPdfUrl: (id) => `${API_BASE_URL}${endpoints.patientExportPdf(id)}`,
+  export: (id, signal) => apiRequest(endpoints.patientExport(id), { signal }),
+  exportPdf: async (id, signal) => {
+    const response = await apiRequestRaw(endpoints.patientExportPdf(id), { signal });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      const detail = data?.detail;
+      throw new Error(typeof detail === 'string' ? detail : detail?.message || `Request failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const match = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
+    const filename = match ? match[1].replace(/['"]/g, '') : `patient_${id}_profile.pdf`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
   importPreview: (document, confirm = false, signal) => apiRequest(endpoints.patientsImport(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

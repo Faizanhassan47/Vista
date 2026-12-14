@@ -403,6 +403,13 @@ export default function App() {
       return;
     }
     if (files.some((file) => !validateFile(file))) return;
+    const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name));
+    const pathology = files.filter((file) => !medical.includes(file));
+    const primaryImage = pathology[0] || medical[0];
+    if (!primaryImage) {
+      toast.error('Upload at least one slide or imaging file before creating a case.');
+      return;
+    }
     setBusy(true);
     toast('Creating case and uploading slides…');
     let createdCasePk = null;
@@ -411,10 +418,8 @@ export default function App() {
       caseForm.delete('image');
       caseForm.set('case_id', caseId);
       caseForm.set('patient_id', String(selectedPatient.id));
-      const medical = files.filter((file) => /\.(dcm|dicom|nii|nii\.gz|nrrd|nhdr)$/i.test(file.name));
-      const pathology = files.filter((file) => !medical.includes(file));
-      // Attach the first pathology file so a duplicate checksum rolls the case back server-side.
-      if (pathology[0]) caseForm.set('image', pathology[0]);
+      // Always attach a file so the server never creates an empty case.
+      caseForm.set('image', primaryImage);
       const response = await apiFetch(`${API}/api/cases`, { method: 'POST', body: caseForm });
       const data = await response.json().catch(() => ({}));
       if (response.status === 409) {
@@ -433,9 +438,10 @@ export default function App() {
           : `${message} The incomplete case could not be removed automatically — delete it from Case Library.`);
       };
 
-      if (medical.length) {
+      const medicalForImaging = pathology[0] ? medical : medical.slice(1);
+      if (medicalForImaging.length) {
         const imagingForm = new FormData();
-        medical.forEach((file) => imagingForm.append('files', file));
+        medicalForImaging.forEach((file) => imagingForm.append('files', file));
         imagingForm.append('label', form.elements.slide_label?.value || 'Imaging');
         const imagingResponse = await apiFetch(`${API}/api/cases/${data.id}/imaging`, { method: 'POST', body: imagingForm });
         const imagingData = await imagingResponse.json().catch(() => ({}));
@@ -448,10 +454,12 @@ export default function App() {
           ));
         }
       }
-      for (const [index, file] of pathology.slice(pathology[0] ? 1 : 0).entries()) {
+      // Primary pathology file is already stored by POST /api/cases; upload any extras.
+      const remainingPathology = pathology[0] ? pathology.slice(1) : pathology;
+      for (const [index, file] of remainingPathology.entries()) {
         const slideForm = new FormData();
         slideForm.append('image', file);
-        const slideNumber = pathology[0] ? index + 2 : index + 1;
+        const slideNumber = (pathology[0] ? index + 2 : index + 1);
         slideForm.append('label', slideNumber === 1 ? (form.elements.slide_label?.value || 'Slide 1') : `Slide ${slideNumber}`);
         slideForm.append('specimen_description', form.elements.specimen_description?.value || '');
         const slideResponse = await apiFetch(`${API}/api/cases/${data.id}/slides`, { method: 'POST', body: slideForm });
