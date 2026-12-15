@@ -550,7 +550,7 @@ export default function AdminPanel({ API }) {
 
   return (
     <div className="admin-panel">
-      {!isSystemAdmin && (
+      {visibleTabs.length > 1 && (
       <nav className="admin-tabs" aria-label="Organization management sections">
         {visibleTabs.map(([id, label, Icon]) => (
           <button

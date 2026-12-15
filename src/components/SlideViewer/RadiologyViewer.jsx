@@ -804,7 +804,7 @@ export default function RadiologyViewer({ slide, onError, activePanel = 'finding
                 />
                 {huMask && <img className="radiology-stage__overlay" src={huMask} alt="" style={{ opacity: huOpacity / 100 }} />}
                 {typeof localStorage !== 'undefined' && localStorage.getItem('vistaVesselDebug') === '1' && vesselUrl && (
-                  <img src={vesselUrl} alt="" style={{ position: 'absolute', right: 8, bottom: 8, width: 160, height: 'auto', outline: '1px solid #fff', background: '#000' }} />
+                  <img src={vesselUrl} alt="" style={{ position: 'absolute', right: 8, bottom: 8, width: 160, height: 'auto', outline: '1px solid var(--color-surface)', background: '#000' }} />
                 )}
                 {segOverlay && <img className="neuromri-cam" src={segOverlay.src} alt="" style={{ opacity: (segOverlay.opacity ?? 55) / 100 }} />}
               </div>

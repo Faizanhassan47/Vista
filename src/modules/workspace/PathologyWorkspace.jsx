@@ -3,11 +3,12 @@ import toast from 'react-hot-toast';
 import {
   Calendar, Edit3, FileImage, Layers, ClipboardCheck, History, Columns, X,
   Plus, Search, Upload, UserRound, LogOut, ChevronDown, Trash2, Link2, Clock,
-  LayoutDashboard, UsersRound, BrainCircuit, Settings, Activity, ShieldCheck, Images
+  LayoutDashboard, UsersRound, BrainCircuit, Settings, Activity, ShieldCheck, Images, Palette
 } from 'lucide-react';
 import Empty from '../../components/EmptyState/EmptyState';
 import Field from '../../components/Field/Field';
 import ReportEditor from '../../components/ReportEditor/ReportEditor';
+import ReportTemplatesAdmin from '../../components/AdminPanel/ReportTemplatesAdmin';
 import Tabs from '../../components/Tabs/Tabs';
 import SlideViewer from '../../components/SlideViewer/SlideViewer';
 import { isAdministratorRole, isAuditorRole, isIntakeRole, canWriteClinicalRecord, SYSTEM_ADMIN_ROLE, SUPER_ADMIN_ROLE } from '../../config/roles';
@@ -142,6 +143,8 @@ export default function App() {
   const viewerRef4 = useRef(null);
   const secondaryViewerRefs = useMemo(() => [viewerRef2, viewerRef3, viewerRef4], []);
   const [showRegistrationWorkspace, setShowRegistrationWorkspace] = useState(false);
+  const [showCustomizeReport, setShowCustomizeReport] = useState(false);
+  const canCustomizeReport = user?.role === SUPER_ADMIN_ROLE || user?.role === SYSTEM_ADMIN_ROLE;
   useEffect(() => {
     const requested = location.pathname === '/create-case' || searchParams.get('createCase') === '1';
     if (requested && !isIntakeRole(user?.role)) {
@@ -893,7 +896,22 @@ export default function App() {
                     )}
                   </section>
                 )}
-                {caseSection === 'report' && <section className="case-tab-page case-tab-page--report"><ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} /></section>}
+                {caseSection === 'report' && (
+                  <section className="case-tab-page case-tab-page--report">
+                    {canCustomizeReport && (
+                      <div className="case-report-customize-bar">
+                        <button
+                          type="button"
+                          className="btn-control-secondary btn-customize-report"
+                          onClick={() => setShowCustomizeReport(true)}
+                        >
+                          <Palette size={15} /> Customize report
+                        </button>
+                      </div>
+                    )}
+                    <ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} />
+                  </section>
+                )}
 
                 <aside className="case-inspector">
                   <div className="inspector-tabs" role="tablist" aria-label="Case details">
@@ -1021,6 +1039,19 @@ export default function App() {
       )}
       <Modal open={Boolean(deleteSlideTarget)} title="Remove slide" onClose={() => !busy && setDeleteSlideTarget(null)} footer={<><button type="button" onClick={() => setDeleteSlideTarget(null)}>Cancel</button><button type="button" className="btn-delete" disabled={busy} onClick={removeSlide}>Remove slide</button></>}><p>Remove <strong>{deleteSlideTarget?.label}</strong> and its analysis records?</p></Modal>
       <Modal open={Boolean(deleteCaseTarget)} title="Remove case" onClose={() => !busy && setDeleteCaseTarget(null)} footer={<><button type="button" onClick={() => setDeleteCaseTarget(null)}>Cancel</button><button type="button" className="btn-delete" disabled={busy} onClick={removeCase}>Remove case</button></>}><p>Remove case <strong>{deleteCaseTarget?.case_id}</strong> and its related records?</p></Modal>
+      <Modal
+        open={showCustomizeReport}
+        onClose={() => setShowCustomizeReport(false)}
+        title="Customize report template"
+        className="workspace-customize-report-modal"
+      >
+        <div className="workspace-customize-report-body">
+          <p className="workspace-customize-report-hint">
+            Create or edit report templates here. The live design preview appears only while you edit a template.
+          </p>
+          <ReportTemplatesAdmin />
+        </div>
+      </Modal>
     </main>
   );
 }

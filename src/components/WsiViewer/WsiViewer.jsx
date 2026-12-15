@@ -1544,7 +1544,7 @@ export default function WsiViewer({ slide, onError, syncViews, syncedViewerRef, 
                     <text
                       x="6"
                       y="-1"
-                      fill="#ffffff"
+                      fill="var(--color-surface)"
                       fontSize="11"
                       fontFamily="var(--font-sans, system-ui)"
                       fontWeight="600"

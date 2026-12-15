@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileEdit, FileText, Lock, Plus, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, CheckCircle2, Download, FileEdit, FileText, GitBranch, Lock, Plus, Sparkles, Trash2, UserRound } from 'lucide-react';
 import './ReportEditor.css';
 import { API_BASE_URL as API } from '../../config';
 import { apiFetch } from '../../api';
+import { adminApi } from '../../api/pages/admin';
 import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import Modal from '../Modal/Modal';
 import { reportService } from '../../services/reportService';
+import { platformService } from '../../services/platformService';
 import Tabs from '../Tabs/Tabs';
 import { useAuth } from '../../modules/auth/AuthProvider';
-import { canWriteClinicalRecord } from '../../config/roles';
+import { canWriteClinicalRecord, SUPER_ADMIN_ROLE } from '../../config/roles';
 
 function Field({ label, children, className = '' }) {
   return (
@@ -19,7 +21,8 @@ function Field({ label, children, className = '' }) {
   );
 }
 
-const SURGICAL_PATHOLOGY_TEMPLATE = {
+const FALLBACK_TEMPLATE = {
+  id: null,
   name: 'Surgical Pathology Report',
   sections: {
     specimen_clinical: 'Clinical history / specimen submitted',
@@ -33,6 +36,7 @@ const SURGICAL_PATHOLOGY_TEMPLATE = {
 export default function ReportEditor({ selectedCase, selectSlide, setMessage, onReportFinalized }) {
   const { user } = useAuth();
   const canEdit = canWriteClinicalRecord(user?.role);
+  const isSuperAdmin = user?.role === SUPER_ADMIN_ROLE;
   const reviewerName = user?.display_name || user?.username || '';
   const [isDirty, setIsDirty] = useState(false);
   const [reports, setReports] = useState([]);
@@ -44,7 +48,43 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
   const [templateVersion, setTemplateVersion] = useState(0);
   const [aiDraftVersion, setAiDraftVersion] = useState(0);
   const [isGeneratingAiDraft, setIsGeneratingAiDraft] = useState(false);
+  const [availableTemplates, setAvailableTemplates] = useState([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [organizations, setOrganizations] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [filterOrgId, setFilterOrgId] = useState(user?.org_num != null ? String(user.org_num) : '');
+  const [filterBranchId, setFilterBranchId] = useState(user?.branch_num != null ? String(user.branch_num) : '');
   useUnsavedChanges(isDirty);
+
+  const userOrgLabel = useMemo(() => {
+    if (user?.org_num == null) return 'Not assigned';
+    const match = organizations.find((item) => String(item.organization_number) === String(user.org_num));
+    return match?.organization_name
+      || user.organization_name
+      || `Organization #${user.org_num}`;
+  }, [organizations, user]);
+
+  const userBranchLabel = useMemo(() => {
+    if (user?.branch_num == null) return 'Whole organization';
+    const match = branches.find((item) => String(item.branch_number) === String(user.branch_num));
+    return match?.branch_name
+      || user.branch_name
+      || `Branch #${user.branch_num}`;
+  }, [branches, user]);
+
+  const filterBranches = useMemo(
+    () => branches.filter((item) => String(item.organization_number) === String(filterOrgId || '')),
+    [branches, filterOrgId],
+  );
+
+  const visibleTemplates = useMemo(() => {
+    if (!isSuperAdmin) return availableTemplates;
+    return availableTemplates.filter((item) => {
+      if (filterOrgId && item.org_id != null && String(item.org_id) !== String(filterOrgId)) return false;
+      if (filterBranchId && item.branch_id != null && String(item.branch_id) !== String(filterBranchId)) return false;
+      return true;
+    });
+  }, [availableTemplates, isSuperAdmin, filterOrgId, filterBranchId]);
 
   const fetchReports = useCallback(async () => {
     if (!selectedCase) return;
@@ -70,7 +110,9 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
         const data = await response.json();
         if (mounted) {
           setReports(data);
-          setCurrentDraft(data.find((report) => report.status === 'Draft') || null);
+          const draft = data.find((report) => report.status === 'Draft') || null;
+          setCurrentDraft(draft);
+          if (draft?.template_id) setSelectedTemplateId(String(draft.template_id));
         }
       } catch (error) {
         if (mounted) setMessage({ text: error.message, type: 'error' });
@@ -79,15 +121,136 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
     return () => { mounted = false; };
   }, [selectedCase, setMessage]);
 
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const rows = await platformService.reportTemplates();
+        if (!mounted) return;
+        setAvailableTemplates(Array.isArray(rows) ? rows : []);
+      } catch {
+        if (mounted) setAvailableTemplates([]);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    let mounted = true;
+    (async () => {
+      try {
+        const [orgRows, branchRows] = await Promise.all([
+          adminApi.organizations(),
+          adminApi.organizationBranches(),
+        ]);
+        if (!mounted) return;
+        setOrganizations(Array.isArray(orgRows) ? orgRows : []);
+        setBranches(Array.isArray(branchRows) ? branchRows : []);
+      } catch {
+        if (mounted) {
+          setOrganizations([]);
+          setBranches([]);
+        }
+      }
+    })();
+    return () => { mounted = false; };
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (!currentDraft) return;
+    if (currentDraft.template_id) {
+      setSelectedTemplateId(String(currentDraft.template_id));
+      return;
+    }
+    if (!selectedTemplateId && visibleTemplates.length) {
+      setSelectedTemplateId(String(visibleTemplates[0].id));
+    }
+  }, [currentDraft, visibleTemplates, selectedTemplateId]);
+
+  useEffect(() => {
+    if (!selectedTemplateId) return;
+    if (visibleTemplates.some((item) => String(item.id) === String(selectedTemplateId))) return;
+    setSelectedTemplateId(visibleTemplates[0] ? String(visibleTemplates[0].id) : '');
+  }, [visibleTemplates, selectedTemplateId]);
+
+  const activeTemplate = useMemo(() => {
+    const match = visibleTemplates.find((item) => String(item.id) === String(selectedTemplateId))
+      || availableTemplates.find((item) => String(item.id) === String(selectedTemplateId));
+    if (!match) {
+      return {
+        ...FALLBACK_TEMPLATE,
+        title: FALLBACK_TEMPLATE.name,
+        subtitle: 'Precision Pathology | Digital Intelligence | Better Care',
+        logo: null,
+        logo_position: 'left',
+        fonts: {
+          title: { family: 'helvetica', size: 16, weight: 'bold', color: '#133C68' },
+          heading: { family: 'helvetica', size: 10.5, weight: 'bold', color: '#133C68' },
+          body: { family: 'helvetica', size: 9.5, weight: 'normal', color: '#304458' },
+        },
+        colors: {
+          heading: '#133C68',
+          heading_fill: '#E4EFF8',
+          accent: '#CA3D33',
+          border: '#9FBFDA',
+        },
+        layout: [
+          { id: 'header', type: 'header', enabled: true, order: 1 },
+          { id: 'patient_block', type: 'patient_info', enabled: true, order: 2 },
+          { id: 'specimen_clinical', type: 'section', field: 'specimen_clinical', enabled: true, order: 3 },
+          { id: 'slides', type: 'slides_list', enabled: true, order: 4 },
+          { id: 'gross_description', type: 'section', field: 'gross_description', enabled: true, order: 5 },
+          { id: 'microscopic_findings', type: 'section', field: 'microscopic_findings', enabled: true, order: 6 },
+          { id: 'diagnosis', type: 'section', field: 'diagnosis', highlight: true, enabled: true, order: 7 },
+          { id: 'comments', type: 'section', field: 'comments', enabled: true, order: 8 },
+          { id: 'findings', type: 'findings', enabled: true, order: 9 },
+          { id: 'signoff', type: 'signoff', enabled: true, order: 10 },
+          { id: 'footer', type: 'footer', enabled: true, order: 11 },
+        ],
+      };
+    }
+    const tj = match.template_json || {};
+    const sections = tj.sections || match.sections || FALLBACK_TEMPLATE.sections;
+    return {
+      id: match.id,
+      name: match.template_name || match.name || FALLBACK_TEMPLATE.name,
+      title: tj.title || match.template_name || match.name || FALLBACK_TEMPLATE.name,
+      subtitle: tj.subtitle || 'Precision Pathology | Digital Intelligence | Better Care',
+      logo: tj.logo || null,
+      logo_position: tj.logo_position || 'left',
+      fonts: tj.fonts || {},
+      colors: tj.colors || {},
+      sections: typeof sections === 'object' && !Array.isArray(sections) ? sections : FALLBACK_TEMPLATE.sections,
+      layout: Array.isArray(tj.layout) ? tj.layout : [],
+    };
+  }, [visibleTemplates, availableTemplates, selectedTemplateId]);
+
   const applyTemplate = () => {
     if (!currentDraft) return;
     setCurrentDraft((draft) => ({
       ...draft,
-      ...Object.fromEntries(Object.entries(SURGICAL_PATHOLOGY_TEMPLATE.sections).map(([field, heading]) => [field, draft[field] || `[${heading.toUpperCase()}]\n`])),
+      template_id: activeTemplate.id ?? draft.template_id ?? null,
+      ...Object.fromEntries(
+        Object.entries(activeTemplate.sections).map(([field, heading]) => [
+          field,
+          draft[field] || `[${String(heading).toUpperCase()}]\n`,
+        ]),
+      ),
     }));
     setTemplateVersion((current) => current + 1);
     setIsDirty(true);
-    setMessage({ text: `${SURGICAL_PATHOLOGY_TEMPLATE.name} applied.`, type: 'success' });
+    setMessage({ text: `${activeTemplate.name} applied.`, type: 'success' });
+  };
+
+  const mergeAiField = (currentValue, nextValue) => {
+    const current = String(currentValue || '').trim();
+    const next = String(nextValue || '').trim();
+    if (!next) return currentValue || '';
+    const isTemplatePrompt = /^\[[^\]]+\]$/.test(current);
+    if (!current || isTemplatePrompt) return next;
+    if (current.includes(next)) return current;
+    return `${current}\n\n${next}`;
   };
 
   const insertAiMicroscopicDraft = async () => {
@@ -95,14 +258,20 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
     setIsGeneratingAiDraft(true);
     try {
       const result = await reportService.aiMicroscopicDraft(selectedCase.id);
-      setCurrentDraft((draft) => {
-        const current = (draft.microscopic_findings || '').trim();
-        const isTemplatePrompt = /^\[[^\]]+\]$/.test(current);
-        return { ...draft, microscopic_findings: !current || isTemplatePrompt ? result.microscopic_findings : `${current}\n\n${result.microscopic_findings}` };
-      });
+      setCurrentDraft((draft) => ({
+        ...draft,
+        specimen_clinical: mergeAiField(draft.specimen_clinical, result.specimen_clinical),
+        gross_description: mergeAiField(draft.gross_description, result.gross_description),
+        microscopic_findings: mergeAiField(draft.microscopic_findings, result.microscopic_findings),
+        diagnosis: mergeAiField(draft.diagnosis, result.diagnosis),
+        comments: mergeAiField(draft.comments, result.comments),
+      }));
       setAiDraftVersion((current) => current + 1);
       setIsDirty(true);
-      setMessage({ text: `AI-assisted draft added from ${result.result_count} verified finding${result.result_count === 1 ? '' : 's'}. Review before finalizing.`, type: 'success' });
+      setMessage({
+        text: `AI draft added from ${result.result_count} completed model run${result.result_count === 1 ? '' : 's'}. Review Specimen/clinical details, Gross description, Microscopic findings, Diagnosis, and Comments before finalizing.`,
+        type: 'success',
+      });
     } catch (error) {
       setMessage({ text: error.message, type: 'error' });
     } finally {
@@ -143,6 +312,7 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
       diagnosis: form.diagnosis.value,
       comments: form.comments.value,
       reviewer_name: reviewerName,
+      template_id: selectedTemplateId ? Number(selectedTemplateId) : null,
       findings,
     };
     try {
@@ -246,8 +416,82 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
           <div className="report-meta-strip">
             <div className="report-template-pill">
               <span>Template</span>
-              <strong>{SURGICAL_PATHOLOGY_TEMPLATE.name}</strong>
+              {visibleTemplates.length ? (
+                <select
+                  aria-label="Report template"
+                  value={selectedTemplateId}
+                  onChange={(event) => {
+                    setSelectedTemplateId(event.target.value);
+                    setIsDirty(true);
+                  }}
+                >
+                  {visibleTemplates.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.template_name || item.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <strong>{activeTemplate.name}</strong>
+              )}
             </div>
+            {isSuperAdmin ? (
+              <>
+                <label className="report-scope-field">
+                  <span>Organization</span>
+                  <select
+                    aria-label="Organization"
+                    value={filterOrgId}
+                    onChange={(event) => {
+                      setFilterOrgId(event.target.value);
+                      setFilterBranchId('');
+                    }}
+                  >
+                    <option value="">All organizations</option>
+                    {organizations.map((org) => (
+                      <option key={org.id || org.organization_number} value={org.organization_number}>
+                        {org.organization_name} (#{org.organization_number})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="report-scope-field">
+                  <span>Branch</span>
+                  <select
+                    aria-label="Branch"
+                    value={filterBranchId}
+                    onChange={(event) => setFilterBranchId(event.target.value)}
+                    disabled={!filterOrgId}
+                  >
+                    <option value="">Whole organization</option>
+                    {filterBranches.map((branch) => (
+                      <option key={branch.id || branch.branch_number} value={branch.branch_number}>
+                        {branch.branch_name} (#{branch.branch_number})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <>
+                <div className="report-reviewer-lock" title="Organization is set from your account">
+                  <Building2 size={15} aria-hidden="true" />
+                  <div>
+                    <span>Organization</span>
+                    <strong>{userOrgLabel}</strong>
+                  </div>
+                  <Lock size={13} aria-hidden="true" />
+                </div>
+                <div className="report-reviewer-lock" title="Branch is set from your account">
+                  <GitBranch size={15} aria-hidden="true" />
+                  <div>
+                    <span>Branch</span>
+                    <strong>{userBranchLabel}</strong>
+                  </div>
+                  <Lock size={13} aria-hidden="true" />
+                </div>
+              </>
+            )}
             <div className="report-reviewer-lock" title="Reviewer is set from the signed-in account">
               <UserRound size={15} aria-hidden="true" />
               <div>
@@ -403,13 +647,13 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
           <header>
             <p>Digital Pathology</p>
             <h2>Pathology report</h2>
-            <span>Case {selectedCase.case_id} · Version {activeReport.version} · {activeReport.status}</span>
+            <span>Case {selectedCase.case_id} · Version {activeReport.version} · {activeReport.status} · {activeTemplate.name}</span>
           </header>
           <div className="surgical-preview-header">
-            <div className="surgical-preview-brand"><span>Digital Pathology Laboratory</span></div>
+            <div className="surgical-preview-brand"><span>{activeTemplate.name}</span></div>
             <div className="surgical-preview-title">
-              <h2>Surgical Pathology Report</h2>
-              <span>Precision Pathology | Digital Intelligence | Better Care</span>
+              <h2>{activeTemplate.title || activeTemplate.name}</h2>
+              <span>{activeTemplate.subtitle || 'Precision Pathology | Digital Intelligence | Better Care'}</span>
             </div>
             <dl>
               <div><dt>Report No.</dt><dd>REP-{String(activeReport.id).padStart(6, '0')}</dd></div>
@@ -431,22 +675,25 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
             </dl>
           </section>
           {[
-            ['Clinical History / Specimen Submitted', activeReport.specimen_clinical],
-            ['Gross Description', activeReport.gross_description],
-            ['Microscopic Description', activeReport.microscopic_findings],
-            ['Final Diagnosis', activeReport.diagnosis],
-            ['Special Studies / IHC / Biomarkers', activeReport.comments],
-          ].map(([title, value]) => (
-            <section key={title} className={title === 'Final Diagnosis' ? 'report-preview__diagnosis' : ''}>
-              <h3>{title}</h3>
-              <p>{value || 'Not recorded.'}</p>
-            </section>
-          ))}
-          <section className="report-preview__ai">
-            <h3>AI-Assisted Review Summary</h3>
-            <p>AI findings are supportive and require pathologist review and clinical correlation.</p>
-          </section>
-          {!!activeReport.findings.length && (
+            [activeTemplate.sections?.specimen_clinical || 'Clinical History / Specimen Submitted', activeReport.specimen_clinical],
+            [activeTemplate.sections?.gross_description || 'Gross Description', activeReport.gross_description],
+            [activeTemplate.sections?.microscopic_findings || 'Microscopic Description', activeReport.microscopic_findings],
+            [activeTemplate.sections?.diagnosis || 'Final Diagnosis', activeReport.diagnosis],
+            [activeTemplate.sections?.comments || 'Special Studies / IHC / Biomarkers', activeReport.comments],
+          ]
+            .filter(([, value]) => {
+              const text = String(value || '').trim();
+              if (!text) return false;
+              if (text.startsWith('[') && text.endsWith(']') && !text.includes('\n')) return false;
+              return true;
+            })
+            .map(([title, value]) => (
+              <section key={title} className={String(title).toLowerCase().includes('diagnosis') ? 'report-preview__diagnosis' : ''}>
+                <h3>{title}</h3>
+                <p>{value}</p>
+              </section>
+            ))}
+          {!!activeReport.findings?.length && (
             <section>
               <h3>Linked findings</h3>
               <div className="report-finding-list">
