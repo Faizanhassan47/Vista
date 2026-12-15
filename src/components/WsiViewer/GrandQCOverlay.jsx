@@ -19,10 +19,10 @@ export function qcClass(feature) {
 }
 
 const PALETTE = {
-  'Normal Tissue': '#3b9f82', 'Fold': '#f59e0b',
+  'Normal Tissue': '#3b9f82', 'Fold': 'var(--color-warning)',
   'Darkspot & Foreign Object': '#c45e42', 'Pen Marking': '#a855f7',
   'Edge & Air Bubble': '#06b6d4', 'Out of Focus': '#e11d48',
-  'Background': '#64748b', 'Unclassified': '#f97316',
+  'Background': 'var(--color-text-muted)', 'Unclassified': '#f97316',
 };
 export function qcClassColor(name) {
   return PALETTE[name] || '#d97706';

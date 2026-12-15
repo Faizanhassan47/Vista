@@ -1829,6 +1829,42 @@ textarea {
   gap: var(--spacing-sm);
 }
 
+.case-report-customize-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+.btn-customize-report {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-customize-report-modal.global-modal {
+  width: min(1120px, 96vw);
+  max-width: 1120px;
+  max-height: min(92vh, 900px);
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-customize-report-modal .global-modal__body {
+  overflow: auto;
+  max-height: min(82vh, 820px);
+}
+
+.workspace-customize-report-body {
+  display: grid;
+  gap: 12px;
+}
+
+.workspace-customize-report-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
 .btn-case-remove {
   color: var(--color-danger);
   border-color: var(--color-danger);

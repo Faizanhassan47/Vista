@@ -31,11 +31,22 @@ export const platformService = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }),
-  reportTemplates: (signal) => apiRequest(endpoints.platformReportTemplates(), { signal }),
+  reportTemplates: (signal, { includeInactive = false } = {}) => apiRequest(
+    `${endpoints.platformReportTemplates()}${includeInactive ? '?include_inactive=true' : ''}`,
+    { signal },
+  ),
   createReportTemplate: (body) => apiRequest(endpoints.platformReportTemplates(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  }),
+  updateReportTemplate: (id, body) => apiRequest(`${endpoints.platformReportTemplates()}/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }),
+  deleteReportTemplate: (id) => apiRequest(`${endpoints.platformReportTemplates()}/${id}`, {
+    method: 'DELETE',
   }),
   ingestionJobs: (signal) => apiRequest(endpoints.platformIngestionJobs(), { signal }),
   batchIngestion: (action, job_ids) => apiRequest(endpoints.platformIngestionBatch(), {

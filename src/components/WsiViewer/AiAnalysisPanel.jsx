@@ -214,7 +214,7 @@ function MorphologyMetrics({ morphology, density }) {
 
 function NucleusDetail({ nucleus, onClose }) {
   if (!nucleus) return null;
-  const cls = PANNUKE_CLASSES.find((c) => c.key === nucleus.type || c.typeId === nucleus.type_id || c.label === nucleus.type) || { color: nucleus.color || '#94a3b8', label: nucleus.type };
+  const cls = PANNUKE_CLASSES.find((c) => c.key === nucleus.type || c.typeId === nucleus.type_id || c.label === nucleus.type) || { color: nucleus.color || 'var(--color-text-muted)', label: nucleus.type };
   return (
     <div className="ai-nucleus-detail" role="region" aria-label="Selected nucleus detail">
       <div className="ai-nucleus-detail-header">
@@ -457,6 +457,7 @@ export default function AiAnalysisPanel({
     setRunning(true);
     setActiveJob(null);
     setSelectedNucleus(null);
+    setCompletionNotice('');
     // Clear previously displayed analysis immediately so old contours are not mistaken for the new run
     onAnalysisReady?.(null);
     setDetail(null);

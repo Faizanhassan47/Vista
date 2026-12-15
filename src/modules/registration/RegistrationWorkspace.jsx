@@ -536,8 +536,8 @@ export default function RegistrationWorkspace({
                       const pt = imageToViewportRef(lm.ref_x, lm.ref_y);
                       return (
                         <g key={lm.id || idx} className="landmark-marker">
-                          <circle cx={pt.x} cy={pt.y} r="8" fill="#e85d75" stroke="#ffffff" strokeWidth="2" />
-                          <text x={pt.x} y={pt.y + 4} textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold">
+                          <circle cx={pt.x} cy={pt.y} r="8" fill="#e85d75" stroke="var(--color-surface)" strokeWidth="2" />
+                          <text x={pt.x} y={pt.y + 4} textAnchor="middle" fill="var(--color-surface)" fontSize="10" fontWeight="bold">
                             {idx + 1}
                           </text>
                         </g>
@@ -559,8 +559,8 @@ export default function RegistrationWorkspace({
                       const pt = imageToViewportMov(lm.mov_x, lm.mov_y);
                       return (
                         <g key={lm.id || idx} className="landmark-marker">
-                          <circle cx={pt.x} cy={pt.y} r="8" fill="#3b82f6" stroke="#ffffff" strokeWidth="2" />
-                          <text x={pt.x} y={pt.y + 4} textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold">
+                          <circle cx={pt.x} cy={pt.y} r="8" fill="#3b82f6" stroke="var(--color-surface)" strokeWidth="2" />
+                          <text x={pt.x} y={pt.y + 4} textAnchor="middle" fill="var(--color-surface)" fontSize="10" fontWeight="bold">
                             {idx + 1}
                           </text>
                         </g>
