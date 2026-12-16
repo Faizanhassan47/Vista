@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, CheckCircle2, Download, FileEdit, FileText, GitBranch, Lock, Plus, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { Building2, CheckCircle2, Download, FileEdit, FileText, GitBranch, Lock, Palette, Plus, Sparkles, Trash2, UserRound } from 'lucide-react';
 import './ReportEditor.css';
 import { API_BASE_URL as API } from '../../config';
 import { apiFetch } from '../../api';
@@ -11,6 +11,7 @@ import { platformService } from '../../services/platformService';
 import Tabs from '../Tabs/Tabs';
 import { useAuth } from '../../modules/auth/AuthProvider';
 import { canWriteClinicalRecord, SUPER_ADMIN_ROLE } from '../../config/roles';
+import ReportTemplateCanvas from './ReportTemplateCanvas';
 
 function Field({ label, children, className = '' }) {
   return (
@@ -20,6 +21,20 @@ function Field({ label, children, className = '' }) {
     </label>
   );
 }
+
+const DEFAULT_LAYOUT = [
+  { id: 'header', type: 'header', enabled: true, order: 1 },
+  { id: 'patient_block', type: 'patient_info', enabled: true, order: 2 },
+  { id: 'specimen_clinical', type: 'section', field: 'specimen_clinical', enabled: true, order: 3 },
+  { id: 'slides', type: 'slides_list', enabled: true, order: 4 },
+  { id: 'gross_description', type: 'section', field: 'gross_description', enabled: true, order: 5 },
+  { id: 'microscopic_findings', type: 'section', field: 'microscopic_findings', enabled: true, order: 6 },
+  { id: 'diagnosis', type: 'section', field: 'diagnosis', highlight: true, enabled: true, order: 7 },
+  { id: 'comments', type: 'section', field: 'comments', enabled: true, order: 8 },
+  { id: 'findings', type: 'findings', enabled: true, order: 9 },
+  { id: 'signoff', type: 'signoff', enabled: true, order: 10 },
+  { id: 'footer', type: 'footer', enabled: true, order: 11 },
+];
 
 const FALLBACK_TEMPLATE = {
   id: null,
@@ -33,7 +48,29 @@ const FALLBACK_TEMPLATE = {
   },
 };
 
-export default function ReportEditor({ selectedCase, selectSlide, setMessage, onReportFinalized }) {
+const DEFAULT_FONTS = {
+  title: { family: 'helvetica', size: 16, weight: 'bold', color: '#133C68' },
+  heading: { family: 'helvetica', size: 10.5, weight: 'bold', color: '#133C68' },
+  body: { family: 'helvetica', size: 9.5, weight: 'normal', color: '#304458' },
+  label: { family: 'helvetica', size: 8.5, weight: 'normal', color: '#64748B' },
+};
+
+const DEFAULT_COLORS = {
+  heading: '#133C68',
+  heading_fill: '#E4EFF8',
+  heading_fill_emphasis: '#CA3D33',
+  accent: '#CA3D33',
+  border: '#9FBFDA',
+};
+
+export default function ReportEditor({
+  selectedCase,
+  selectSlide,
+  setMessage,
+  onReportFinalized,
+  templatesRevision = 0,
+  onCustomizeReport = null,
+}) {
   const { user } = useAuth();
   const canEdit = canWriteClinicalRecord(user?.role);
   const isSuperAdmin = user?.role === SUPER_ADMIN_ROLE;
@@ -133,7 +170,7 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
       }
     })();
     return () => { mounted = false; };
-  }, []);
+  }, [templatesRevision]);
 
   useEffect(() => {
     if (!isSuperAdmin) return undefined;
@@ -184,34 +221,17 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
         subtitle: 'Precision Pathology | Digital Intelligence | Better Care',
         logo: null,
         logo_position: 'left',
-        fonts: {
-          title: { family: 'helvetica', size: 16, weight: 'bold', color: '#133C68' },
-          heading: { family: 'helvetica', size: 10.5, weight: 'bold', color: '#133C68' },
-          body: { family: 'helvetica', size: 9.5, weight: 'normal', color: '#304458' },
-        },
-        colors: {
-          heading: '#133C68',
-          heading_fill: '#E4EFF8',
-          accent: '#CA3D33',
-          border: '#9FBFDA',
-        },
-        layout: [
-          { id: 'header', type: 'header', enabled: true, order: 1 },
-          { id: 'patient_block', type: 'patient_info', enabled: true, order: 2 },
-          { id: 'specimen_clinical', type: 'section', field: 'specimen_clinical', enabled: true, order: 3 },
-          { id: 'slides', type: 'slides_list', enabled: true, order: 4 },
-          { id: 'gross_description', type: 'section', field: 'gross_description', enabled: true, order: 5 },
-          { id: 'microscopic_findings', type: 'section', field: 'microscopic_findings', enabled: true, order: 6 },
-          { id: 'diagnosis', type: 'section', field: 'diagnosis', highlight: true, enabled: true, order: 7 },
-          { id: 'comments', type: 'section', field: 'comments', enabled: true, order: 8 },
-          { id: 'findings', type: 'findings', enabled: true, order: 9 },
-          { id: 'signoff', type: 'signoff', enabled: true, order: 10 },
-          { id: 'footer', type: 'footer', enabled: true, order: 11 },
-        ],
+        logo_size: 28,
+        fonts: DEFAULT_FONTS,
+        colors: DEFAULT_COLORS,
+        omit_empty_sections: true,
+        layout: DEFAULT_LAYOUT,
       };
     }
     const tj = match.template_json || {};
     const sections = tj.sections || match.sections || FALLBACK_TEMPLATE.sections;
+    const layout = Array.isArray(tj.layout) && tj.layout.length ? tj.layout : DEFAULT_LAYOUT;
+    const fonts = tj.fonts || {};
     return {
       id: match.id,
       name: match.template_name || match.name || FALLBACK_TEMPLATE.name,
@@ -219,10 +239,17 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
       subtitle: tj.subtitle || 'Precision Pathology | Digital Intelligence | Better Care',
       logo: tj.logo || null,
       logo_position: tj.logo_position || 'left',
-      fonts: tj.fonts || {},
-      colors: tj.colors || {},
+      logo_size: tj.logo_size ?? 28,
+      fonts: {
+        title: { ...DEFAULT_FONTS.title, ...(fonts.title || {}) },
+        heading: { ...DEFAULT_FONTS.heading, ...(fonts.heading || {}) },
+        body: { ...DEFAULT_FONTS.body, ...(fonts.body || {}) },
+        label: { ...DEFAULT_FONTS.label, ...(fonts.label || {}) },
+      },
+      colors: { ...DEFAULT_COLORS, ...(tj.colors || {}) },
+      omit_empty_sections: tj.omit_empty_sections !== false,
       sections: typeof sections === 'object' && !Array.isArray(sections) ? sections : FALLBACK_TEMPLATE.sections,
-      layout: Array.isArray(tj.layout) ? tj.layout : [],
+      layout,
     };
   }, [visibleTemplates, availableTemplates, selectedTemplateId]);
 
@@ -360,7 +387,16 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
     setBusy(true);
     try {
       const response = await apiFetch(`${API}/api/reports/${currentDraft.id}/finalize`, { method: 'POST' });
-      if (!response.ok) throw new Error((await response.json()).detail || 'Could not finalize report');
+      if (!response.ok) {
+        const raw = await response.text();
+        let detail = 'Could not finalize report';
+        try {
+          detail = JSON.parse(raw)?.detail || detail;
+        } catch {
+          if (raw?.trim()) detail = raw.trim().slice(0, 200);
+        }
+        throw new Error(typeof detail === 'string' ? detail : 'Could not finalize report');
+      }
       await fetchReports();
       await onReportFinalized?.();
       setIsDirty(false);
@@ -387,11 +423,18 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
             <p>Draft, review and finalize the clinical record for this case.</p>
           </div>
         </div>
-        {!currentDraft && canEdit && (
-          <button type="button" className="btn-primary" onClick={createDraft} disabled={busy}>
-            <Plus size={16} /> New draft
-          </button>
-        )}
+        <div className="report-header__actions">
+          {typeof onCustomizeReport === 'function' && (
+            <button type="button" className="btn-control-secondary btn-customize-report" onClick={onCustomizeReport}>
+              <Palette size={15} /> Customize report
+            </button>
+          )}
+          {!currentDraft && canEdit && (
+            <button type="button" className="btn-primary" onClick={createDraft} disabled={busy}>
+              <Plus size={16} /> New draft
+            </button>
+          )}
+        </div>
       </header>
 
       <Tabs
@@ -413,113 +456,121 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
           onSubmit={handleUpdate}
           onChange={() => setIsDirty(true)}
         >
-          <div className="report-meta-strip">
-            <div className="report-template-pill">
-              <span>Template</span>
-              {visibleTemplates.length ? (
-                <select
-                  aria-label="Report template"
-                  value={selectedTemplateId}
-                  onChange={(event) => {
-                    setSelectedTemplateId(event.target.value);
-                    setIsDirty(true);
-                  }}
-                >
-                  {visibleTemplates.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.template_name || item.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <strong>{activeTemplate.name}</strong>
-              )}
-            </div>
-            {isSuperAdmin ? (
-              <>
-                <label className="report-scope-field">
-                  <span>Organization</span>
+          <section className="report-card report-card--meta" aria-label="Report template and context">
+            <div className="report-meta-row report-meta-row--template">
+              <div className="report-template-pill">
+                <span>Template</span>
+                {visibleTemplates.length ? (
                   <select
-                    aria-label="Organization"
-                    value={filterOrgId}
+                    aria-label="Report template"
+                    value={selectedTemplateId}
                     onChange={(event) => {
-                      setFilterOrgId(event.target.value);
-                      setFilterBranchId('');
+                      setSelectedTemplateId(event.target.value);
+                      setIsDirty(true);
                     }}
                   >
-                    <option value="">All organizations</option>
-                    {organizations.map((org) => (
-                      <option key={org.id || org.organization_number} value={org.organization_number}>
-                        {org.organization_name} (#{org.organization_number})
+                    {visibleTemplates.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.template_name || item.name}
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="report-scope-field">
-                  <span>Branch</span>
-                  <select
-                    aria-label="Branch"
-                    value={filterBranchId}
-                    onChange={(event) => setFilterBranchId(event.target.value)}
-                    disabled={!filterOrgId}
-                  >
-                    <option value="">Whole organization</option>
-                    {filterBranches.map((branch) => (
-                      <option key={branch.id || branch.branch_number} value={branch.branch_number}>
-                        {branch.branch_name} (#{branch.branch_number})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            ) : (
-              <>
-                <div className="report-reviewer-lock" title="Organization is set from your account">
-                  <Building2 size={15} aria-hidden="true" />
-                  <div>
-                    <span>Organization</span>
-                    <strong>{userOrgLabel}</strong>
-                  </div>
-                  <Lock size={13} aria-hidden="true" />
-                </div>
-                <div className="report-reviewer-lock" title="Branch is set from your account">
-                  <GitBranch size={15} aria-hidden="true" />
-                  <div>
-                    <span>Branch</span>
-                    <strong>{userBranchLabel}</strong>
-                  </div>
-                  <Lock size={13} aria-hidden="true" />
-                </div>
-              </>
-            )}
-            <div className="report-reviewer-lock" title="Reviewer is set from the signed-in account">
-              <UserRound size={15} aria-hidden="true" />
-              <div>
-                <span>Reviewer</span>
-                <strong>{reviewerName || 'Not signed in'}</strong>
+                ) : (
+                  <strong>{activeTemplate.name}</strong>
+                )}
               </div>
-              <Lock size={13} aria-hidden="true" />
-              <input type="hidden" name="reviewer_name" value={reviewerName} readOnly />
+              <button type="button" className="btn-control-secondary" onClick={applyTemplate}>
+                Apply template
+              </button>
             </div>
-            <button type="button" className="btn-control-secondary" onClick={applyTemplate}>
-              Apply template
-            </button>
-          </div>
+            <div className="report-meta-row report-meta-row--context">
+              {isSuperAdmin ? (
+                <>
+                  <label className="report-scope-field">
+                    <span>Organization</span>
+                    <select
+                      aria-label="Organization"
+                      value={filterOrgId}
+                      onChange={(event) => {
+                        setFilterOrgId(event.target.value);
+                        setFilterBranchId('');
+                      }}
+                    >
+                      <option value="">All organizations</option>
+                      {organizations.map((org) => (
+                        <option key={org.id || org.organization_number} value={org.organization_number}>
+                          {org.organization_name} (#{org.organization_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="report-scope-field">
+                    <span>Branch</span>
+                    <select
+                      aria-label="Branch"
+                      value={filterBranchId}
+                      onChange={(event) => setFilterBranchId(event.target.value)}
+                      disabled={!filterOrgId}
+                    >
+                      <option value="">Whole organization</option>
+                      {filterBranches.map((branch) => (
+                        <option key={branch.id || branch.branch_number} value={branch.branch_number}>
+                          {branch.branch_name} (#{branch.branch_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : (
+                <>
+                  <div className="report-reviewer-lock" title="Organization is set from your account">
+                    <Building2 size={15} aria-hidden="true" />
+                    <div>
+                      <span>Organization</span>
+                      <strong>{userOrgLabel}</strong>
+                    </div>
+                    <Lock size={13} aria-hidden="true" />
+                  </div>
+                  <div className="report-reviewer-lock" title="Branch is set from your account">
+                    <GitBranch size={15} aria-hidden="true" />
+                    <div>
+                      <span>Branch</span>
+                      <strong>{userBranchLabel}</strong>
+                    </div>
+                    <Lock size={13} aria-hidden="true" />
+                  </div>
+                </>
+              )}
+              <div className="report-reviewer-lock" title="Reviewer is set from the signed-in account">
+                <UserRound size={15} aria-hidden="true" />
+                <div>
+                  <span>Reviewer</span>
+                  <strong>{reviewerName || 'Not signed in'}</strong>
+                </div>
+                <Lock size={13} aria-hidden="true" />
+                <input type="hidden" name="reviewer_name" value={reviewerName} readOnly />
+              </div>
+            </div>
+          </section>
 
-          <section className="report-section" aria-labelledby="report-clinical-heading">
-            <header className="report-section__header">
-              <h4 id="report-clinical-heading">Clinical narrative</h4>
-              <p>Specimen context and descriptive findings.</p>
+          <section className="report-card" aria-labelledby="report-clinical-heading">
+            <header className="report-card__header">
+              <div>
+                <h4 id="report-clinical-heading">Clinical narrative</h4>
+                <p>Specimen context and descriptive findings.</p>
+              </div>
             </header>
-            <div className="report-field-grid">
-              <Field label="Specimen and clinical details">
-                <textarea name="specimen_clinical" defaultValue={currentDraft.specimen_clinical} rows={4} placeholder="Clinical history / specimen submitted" />
-              </Field>
-              <Field label="Gross description">
-                <textarea name="gross_description" defaultValue={currentDraft.gross_description} rows={4} placeholder="Gross description" />
-              </Field>
+            <div className="report-card__body">
+              <div className="report-field-grid">
+                <Field label="Specimen and clinical details">
+                  <textarea name="specimen_clinical" defaultValue={currentDraft.specimen_clinical} rows={5} placeholder="Clinical history / specimen submitted" />
+                </Field>
+                <Field label="Gross description">
+                  <textarea name="gross_description" defaultValue={currentDraft.gross_description} rows={5} placeholder="Gross description" />
+                </Field>
+              </div>
               <Field
-                className="report-field--wide"
+                className="report-field--stacked"
                 label={(
                   <span className="report-field-label-row">
                     Microscopic findings
@@ -530,28 +581,32 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
                   </span>
                 )}
               >
-                <textarea name="microscopic_findings" defaultValue={currentDraft.microscopic_findings} rows={5} placeholder="Microscopic description" />
+                <textarea name="microscopic_findings" defaultValue={currentDraft.microscopic_findings} rows={7} placeholder="Microscopic description" />
               </Field>
             </div>
           </section>
 
-          <section className="report-section report-section--diagnosis" aria-labelledby="report-diagnosis-heading">
-            <header className="report-section__header">
-              <h4 id="report-diagnosis-heading">Diagnosis & comments</h4>
-              <p>Final interpretation and supporting notes.</p>
+          <section className="report-card report-card--diagnosis" aria-labelledby="report-diagnosis-heading">
+            <header className="report-card__header">
+              <div>
+                <h4 id="report-diagnosis-heading">Diagnosis & comments</h4>
+                <p>Final interpretation and supporting notes.</p>
+              </div>
             </header>
-            <div className="report-field-grid report-field-grid--diagnosis">
-              <Field className="report-field--emphasis" label="Diagnosis">
-                <textarea name="diagnosis" defaultValue={currentDraft.diagnosis} rows={5} placeholder="Final diagnosis" required />
-              </Field>
-              <Field label="Comments">
-                <textarea name="comments" defaultValue={currentDraft.comments} rows={5} placeholder="Special studies, IHC, recommendations" />
-              </Field>
+            <div className="report-card__body">
+              <div className="report-field-grid report-field-grid--diagnosis">
+                <Field className="report-field--emphasis" label="Diagnosis">
+                  <textarea name="diagnosis" defaultValue={currentDraft.diagnosis} rows={6} placeholder="Final diagnosis" required />
+                </Field>
+                <Field label="Comments">
+                  <textarea name="comments" defaultValue={currentDraft.comments} rows={6} placeholder="Special studies, IHC, recommendations" />
+                </Field>
+              </div>
             </div>
           </section>
 
-          <section className="report-findings" aria-labelledby="report-findings-heading">
-            <header>
+          <section className="report-card report-card--findings" aria-labelledby="report-findings-heading">
+            <header className="report-card__header">
               <div>
                 <h4 id="report-findings-heading">Linked findings</h4>
                 <p>Attach each finding to a slide or annotation.</p>
@@ -567,50 +622,56 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
                 <Plus size={14} /> Add finding
               </button>
             </header>
-            {!currentDraft.findings.length && <p className="report-empty">No linked findings yet.</p>}
-            {currentDraft.findings.map((finding, index) => (
-              <div className="finding-row" key={`${finding.id || 'new'}-${index}`}>
-                <textarea
-                  name={`finding_${index}_text`}
-                  defaultValue={finding.text}
-                  placeholder={`Finding ${index + 1}`}
-                  rows={2}
-                  required
-                  aria-label={`Finding ${index + 1}`}
-                />
-                <select
-                  name={`finding_${index}_slide`}
-                  value={finding.slide_id || ''}
-                  onChange={(event) => updateFindingSlide(index, event.target.value)}
-                  aria-label={`Slide for finding ${index + 1}`}
-                >
-                  <option value="">No slide</option>
-                  {selectedCase.slides.map((slide) => <option key={slide.id} value={slide.id}>{slide.label}</option>)}
-                </select>
-                <select
-                  name={`finding_${index}_annotation`}
-                  defaultValue={finding.annotation_id || ''}
-                  disabled={!finding.slide_id}
-                  aria-label={`Annotation for finding ${index + 1}`}
-                >
-                  <option value="">No annotation</option>
-                  {(annotationsBySlide[finding.slide_id] || []).map((annotation) => (
-                    <option key={annotation.id} value={annotation.id}>{annotation.label}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="icon-button icon-button--danger"
-                  aria-label={`Remove finding ${index + 1}`}
-                  onClick={() => {
-                    setCurrentDraft((draft) => ({ ...draft, findings: draft.findings.filter((_, itemIndex) => itemIndex !== index) }));
-                    setIsDirty(true);
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
+            <div className="report-card__body">
+              {!currentDraft.findings.length && <p className="report-empty">No linked findings yet.</p>}
+              <div className="report-findings-list">
+                {currentDraft.findings.map((finding, index) => (
+                  <div className="finding-row" key={`${finding.id || 'new'}-${index}`}>
+                    <textarea
+                      name={`finding_${index}_text`}
+                      defaultValue={finding.text}
+                      placeholder={`Finding ${index + 1}`}
+                      rows={3}
+                      required
+                      aria-label={`Finding ${index + 1}`}
+                    />
+                    <div className="finding-row__meta">
+                      <select
+                        name={`finding_${index}_slide`}
+                        value={finding.slide_id || ''}
+                        onChange={(event) => updateFindingSlide(index, event.target.value)}
+                        aria-label={`Slide for finding ${index + 1}`}
+                      >
+                        <option value="">No slide</option>
+                        {selectedCase.slides.map((slide) => <option key={slide.id} value={slide.id}>{slide.label}</option>)}
+                      </select>
+                      <select
+                        name={`finding_${index}_annotation`}
+                        defaultValue={finding.annotation_id || ''}
+                        disabled={!finding.slide_id}
+                        aria-label={`Annotation for finding ${index + 1}`}
+                      >
+                        <option value="">No annotation</option>
+                        {(annotationsBySlide[finding.slide_id] || []).map((annotation) => (
+                          <option key={annotation.id} value={annotation.id}>{annotation.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="icon-button icon-button--danger"
+                        aria-label={`Remove finding ${index + 1}`}
+                        onClick={() => {
+                          setCurrentDraft((draft) => ({ ...draft, findings: draft.findings.filter((_, itemIndex) => itemIndex !== index) }));
+                          setIsDirty(true);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
           </section>
 
           <footer className="report-actions">
@@ -643,93 +704,43 @@ export default function ReportEditor({ selectedCase, selectSlide, setMessage, on
       )}
 
       {activeTab === 'preview' && activeReport && (
-        <article className="report-preview report-preview--surgical">
-          <header>
-            <p>Digital Pathology</p>
-            <h2>Pathology report</h2>
-            <span>Case {selectedCase.case_id} · Version {activeReport.version} · {activeReport.status} · {activeTemplate.name}</span>
-          </header>
-          <div className="surgical-preview-header">
-            <div className="surgical-preview-brand"><span>{activeTemplate.name}</span></div>
-            <div className="surgical-preview-title">
-              <h2>{activeTemplate.title || activeTemplate.name}</h2>
-              <span>{activeTemplate.subtitle || 'Precision Pathology | Digital Intelligence | Better Care'}</span>
-            </div>
-            <dl>
-              <div><dt>Report No.</dt><dd>REP-{String(activeReport.id).padStart(6, '0')}</dd></div>
-              <div><dt>Case No.</dt><dd>{selectedCase.case_id}</dd></div>
-              <div><dt>Report Date</dt><dd>{activeReport.finalized_at || activeReport.created_at || 'Not recorded'}</dd></div>
-              <div><dt>Status</dt><dd>{activeReport.status}</dd></div>
-            </dl>
-          </div>
-          <section className="report-patient-case">
-            <h3>Patient / Case Information</h3>
-            <dl>
-              <div>
-                <dt>Patient name</dt>
-                <dd>{activeReport.patient_name || selectedCase.patient_name || activeReport.patient_identifier || selectedCase.patient_identifier || selectedCase.patient_id || 'Not recorded'}</dd>
-              </div>
-              <div><dt>Specimen type</dt><dd>{selectedCase.specimen_type || selectedCase.description || 'Not recorded'}</dd></div>
-              <div><dt>Accession / case no.</dt><dd>{selectedCase.case_id}</dd></div>
-              <div><dt>Pathologist</dt><dd>{activeReport.reviewer_name || selectedCase.reviewer || 'Not assigned'}</dd></div>
-            </dl>
-          </section>
-          {[
-            [activeTemplate.sections?.specimen_clinical || 'Clinical History / Specimen Submitted', activeReport.specimen_clinical],
-            [activeTemplate.sections?.gross_description || 'Gross Description', activeReport.gross_description],
-            [activeTemplate.sections?.microscopic_findings || 'Microscopic Description', activeReport.microscopic_findings],
-            [activeTemplate.sections?.diagnosis || 'Final Diagnosis', activeReport.diagnosis],
-            [activeTemplate.sections?.comments || 'Special Studies / IHC / Biomarkers', activeReport.comments],
-          ]
-            .filter(([, value]) => {
-              const text = String(value || '').trim();
-              if (!text) return false;
-              if (text.startsWith('[') && text.endsWith(']') && !text.includes('\n')) return false;
-              return true;
-            })
-            .map(([title, value]) => (
-              <section key={title} className={String(title).toLowerCase().includes('diagnosis') ? 'report-preview__diagnosis' : ''}>
-                <h3>{title}</h3>
-                <p>{value}</p>
-              </section>
-            ))}
-          {!!activeReport.findings?.length && (
-            <section>
-              <h3>Linked findings</h3>
-              <div className="report-finding-list">
-                {activeReport.findings.map((finding, index) => {
-                  const slide = selectedCase.slides.find((item) => item.id === finding.slide_id);
-                  const annotation = (annotationsBySlide[finding.slide_id] || []).find((item) => item.id === finding.annotation_id);
-                  const annotationLabel = finding.annotation_label || annotation?.label || (finding.annotation_id ? `Annotation ${finding.annotation_id}` : 'Slide reference');
-                  const annotationSource = finding.annotation_source_type || annotation?.source_type || '';
-                  return (
-                    <article className="report-finding-card" key={finding.id || index}>
-                      {finding.annotation_id && (
-                        <div className="report-finding-visual">
-                          {slide?.image_url || slide?.thumbnail_url
-                            ? <img src={slide.image_url || slide.thumbnail_url} alt={`Supporting image for ${annotationLabel}`} />
-                            : <div className="report-finding-image-empty">Image unavailable</div>}
-                          <span className="report-finding-label">{annotationLabel}</span>
-                        </div>
-                      )}
-                      <div className="report-finding-content">
-                        <strong>Finding {index + 1}</strong>
-                        {annotationSource && <span className="report-finding-source">{annotationSource}</span>}
-                        <p>{finding.text || 'No description recorded.'}</p>
-                        {slide && <button type="button" className="text-action" onClick={() => selectSlide(slide)}>Open supporting slide</button>}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-          <footer>
-            <span>Reviewer: {activeReport.reviewer_name || 'Not assigned'}</span>
+        <article className="report-preview report-preview--template">
+          <div className="report-preview__toolbar">
+            <span>
+              Case {selectedCase.case_id} · Version {activeReport.version} · {activeReport.status} · {activeTemplate.name}
+            </span>
             <button type="button" className="btn-primary" onClick={() => window.location.assign(`${API}/api/reports/${activeReport.id}/pdf`)}>
               <Download size={16} /> Export
             </button>
-          </footer>
+          </div>
+          <ReportTemplateCanvas
+            className="report-preview__canvas"
+            interactive={false}
+            hideEmptySections
+            template={activeTemplate}
+            report={{
+              ...activeReport,
+              case_id: selectedCase.case_id,
+              patient_name: activeReport.patient_name || selectedCase.patient_name || activeReport.patient_identifier || selectedCase.patient_identifier || selectedCase.patient_id,
+              patient_identifier: activeReport.patient_identifier || selectedCase.patient_identifier,
+              medical_record_number: activeReport.medical_record_number || selectedCase.medical_record_number,
+              specimen_type: selectedCase.specimen_type || selectedCase.description,
+              reviewer_name: activeReport.reviewer_name || selectedCase.reviewer || reviewerName,
+              slides: selectedCase.slides || [],
+              findings: (activeReport.findings || []).map((finding) => {
+                const slide = (selectedCase.slides || []).find((item) => item.id === finding.slide_id);
+                const annotation = (annotationsBySlide[finding.slide_id] || []).find((item) => item.id === finding.annotation_id);
+                return {
+                  ...finding,
+                  annotation_label: finding.annotation_label || annotation?.label,
+                  annotation_source_type: finding.annotation_source_type || annotation?.source_type,
+                  slide_label: slide?.label,
+                  image_url: slide?.image_url || slide?.thumbnail_url || null,
+                  onOpenSlide: slide && selectSlide ? () => selectSlide(slide) : null,
+                };
+              }),
+            }}
+          />
         </article>
       )}
 
