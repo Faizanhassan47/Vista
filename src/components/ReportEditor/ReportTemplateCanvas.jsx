@@ -127,6 +127,8 @@ export default function ReportTemplateCanvas({
   className = '',
   /** When true (and report is provided), empty narrative/slide/finding blocks are omitted. */
   hideEmptySections = false,
+  /** Optional { org, branch } labels for who this template is scoped to. */
+  scopeLabel = null,
 }) {
   const [dragIndex, setDragIndex] = useState(null);
   const fonts = template?.fonts || {};
@@ -217,7 +219,7 @@ export default function ReportTemplateCanvas({
             </div>
           </div>
           <div className="rtc-text rtc-header__meta" style={fontStyle(fonts, 'label', 8)}>
-            <div><span>Report No.</span> {SAMPLE.report_no}</div>
+            <div><span>Report No.</span> {report?.id ? `REP-${String(report.id).padStart(6, '0')}` : SAMPLE.report_no}</div>
             <div><span>Case No.</span> {report?.case_id || SAMPLE.case_no}</div>
             <div><span>Status</span> {report?.status || SAMPLE.status}</div>
           </div>
@@ -247,12 +249,12 @@ export default function ReportTemplateCanvas({
           </div>
           <div className="rtc-patient__grid rtc-text" style={fontStyle(fonts, 'body', 8.5)}>
             <div><span>Patient Name</span>{report?.patient_name || SAMPLE.patient_name}</div>
-            <div><span>Specimen Type</span>{SAMPLE.specimen_type}</div>
+            <div><span>Specimen Type</span>{report?.specimen_type || SAMPLE.specimen_type}</div>
             <div><span>Patient ID / MRN</span>{report?.patient_identifier || report?.medical_record_number || SAMPLE.patient_id}</div>
-            <div><span>Collection Date</span>{SAMPLE.collection_date}</div>
-            <div><span>Age / Sex</span>{SAMPLE.age_sex}</div>
-            <div><span>Reported Date</span>{SAMPLE.reported_date}</div>
-            <div><span>Accession No.</span>{SAMPLE.accession}</div>
+            <div><span>Collection Date</span>{report?.collection_date || SAMPLE.collection_date}</div>
+            <div><span>Age / Sex</span>{report?.age_sex || SAMPLE.age_sex}</div>
+            <div><span>Reported Date</span>{report?.finalized_at || report?.created_at || SAMPLE.reported_date}</div>
+            <div><span>Accession No.</span>{report?.case_id || report?.accession || SAMPLE.accession}</div>
             <div><span>Pathologist</span>{report?.reviewer_name || SAMPLE.pathologist}</div>
           </div>
         </button>
@@ -279,15 +281,74 @@ export default function ReportTemplateCanvas({
     }
 
     if (block.type === 'findings') {
-      const findingsBody = Array.isArray(report?.findings) && report.findings.length
-        ? report.findings.map((finding, index) => `${index + 1}. ${finding.text || 'Finding not described.'}`).join('\n')
-        : (useSample ? SAMPLE.findings : '');
-      if (!useSample && !isMeaningful(findingsBody)) return null;
+      const findings = Array.isArray(report?.findings) ? report.findings : [];
+      if (!findings.length && !useSample) return null;
+      if (findings.length) {
+        return (
+          <div
+            key={blockId}
+            role="button"
+            tabIndex={0}
+            className={`rtc-findings${selected ? ' is-selected' : ''}`}
+            style={{ borderColor: colors.border || '#9FBFDA' }}
+            onClick={select}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                select();
+              }
+            }}
+            {...dragProps}
+          >
+            <div
+              className="rtc-findings__head rtc-text"
+              style={{
+                ...fontStyle(fonts, 'heading', 10.5),
+                background: colors.heading_fill || '#E4EFF8',
+                color: colors.heading || '#133C68',
+              }}
+            >
+              {block.heading || 'Linked Findings and Supporting Annotations'}
+            </div>
+            <div className="rtc-findings__list">
+              {findings.map((finding, index) => (
+                <article key={finding.id || index} className="rtc-finding-card">
+                  {(finding.image_url || finding.annotation_id) && (
+                    <div className="rtc-finding-card__visual">
+                      {finding.image_url
+                        ? <img src={finding.image_url} alt={finding.annotation_label || `Finding ${index + 1}`} />
+                        : <div className="rtc-finding-card__empty">Image unavailable</div>}
+                      <span>{finding.annotation_label || finding.slide_label || `Finding ${index + 1}`}</span>
+                    </div>
+                  )}
+                  <div className="rtc-finding-card__body rtc-text" style={fontStyle(fonts, 'body', 8.5)}>
+                    <strong>Finding {index + 1}</strong>
+                    {finding.annotation_source_type && <em>{finding.annotation_source_type}</em>}
+                    <p>{finding.text || 'No description recorded.'}</p>
+                    {typeof finding.onOpenSlide === 'function' && (
+                      <button
+                        type="button"
+                        className="rtc-finding-card__link"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          finding.onOpenSlide();
+                        }}
+                      >
+                        Open supporting slide
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        );
+      }
       return (
         <SectionBlock
           key={blockId}
           title={block.heading || 'Linked Findings and Supporting Annotations'}
-          body={findingsBody}
+          body={SAMPLE.findings}
           fonts={fonts}
           colors={colors}
           selected={selected}
@@ -350,12 +411,31 @@ export default function ReportTemplateCanvas({
     return null;
   };
 
+  const stageClass = [
+    'rtc-stage',
+    interactive ? '' : 'rtc-stage--readonly',
+    className,
+  ].filter(Boolean).join(' ');
+
   return (
-    <div className={`rtc-stage${className ? ` ${className}` : ''}`}>
+    <div className={stageClass}>
       <div className="rtc-stage__label">
-        <span>Live design</span>
-        {interactive && onReorder && <small>Drag blocks to reorder</small>}
+        <span>{interactive ? 'Live design' : 'Report preview'}</span>
+        {interactive && onReorder && <small>Drag blocks to reorder · sample content until saved to a case report</small>}
+        {interactive && !onReorder && <small>Sample content — case Preview uses live report data</small>}
       </div>
+      {scopeLabel?.org && (
+        <div className="rtc-scope" aria-label="Template audience">
+          <span>For</span>
+          <strong>{scopeLabel.org}</strong>
+          {scopeLabel.branch && (
+            <>
+              <span aria-hidden="true">·</span>
+              <strong>{scopeLabel.branch}</strong>
+            </>
+          )}
+        </div>
+      )}
       <div className="rtc-page" style={{ '--rtc-accent': colors.accent || '#CA3D33' }}>
         {blocks.map((block, index) => renderBlock(block, index))}
         {!blocks.length && (

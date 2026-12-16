@@ -1829,10 +1829,16 @@ textarea {
   gap: var(--spacing-sm);
 }
 
-.case-report-customize-bar {
+.case-tab-page--report {
   display: flex;
-  justify-content: flex-end;
-  margin: 0 0 12px;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+
+.case-tab-page--report .report-panel {
+  flex: 1;
+  min-height: 0;
 }
 
 .btn-customize-report {
@@ -3288,7 +3294,6 @@ body {
 .case-tab-page {
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  padding: 20px;
 }
 
 .case-tab-page header {

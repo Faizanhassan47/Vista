@@ -23,6 +23,31 @@
   text-transform: none;
 }
 
+.rtc-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  color: #133C68;
+  background: color-mix(in srgb, #133C68 6%, #fff);
+  border: 1px solid color-mix(in srgb, #133C68 18%, #c9d6e0);
+  border-radius: 6px;
+  font-size: 0.78rem;
+}
+
+.rtc-scope > span:first-child {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.rtc-scope strong {
+  font-weight: 600;
+}
+
 .rtc-page {
   position: relative;
   display: grid;
@@ -240,6 +265,130 @@
   font-style: italic;
 }
 
+.rtc-findings {
+  border: 1px solid transparent;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rtc-findings.is-selected {
+  outline: 2px solid color-mix(in srgb, var(--rtc-accent, #CA3D33) 70%, #133C68);
+  outline-offset: 2px;
+}
+
+.rtc-findings__head {
+  padding: 6px 8px;
+}
+
+.rtc-findings__list {
+  display: grid;
+  gap: 10px;
+  padding: 10px 8px;
+}
+
+.rtc-finding-card {
+  display: grid;
+  grid-template-columns: minmax(96px, 120px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #d5e0ea;
+  border-radius: 4px;
+}
+
+.rtc-finding-card__visual {
+  display: grid;
+  gap: 4px;
+}
+
+.rtc-finding-card__visual img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid #c9d6e0;
+  background: #f1f5f9;
+}
+
+.rtc-finding-card__visual span {
+  font-size: 0.68rem;
+  color: #64748b;
+  line-height: 1.2;
+}
+
+.rtc-finding-card__empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 3px;
+  border: 1px dashed #c9d6e0;
+  background: #f8fafc;
+  color: #94a3b8;
+  font-size: 0.68rem;
+  text-align: center;
+  padding: 6px;
+}
+
+.rtc-finding-card__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rtc-finding-card__body strong {
+  color: #133C68;
+}
+
+.rtc-finding-card__body em {
+  color: #64748b;
+  font-size: 0.75em;
+  font-style: normal;
+}
+
+.rtc-finding-card__body p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.35;
+}
+
+.rtc-finding-card__link {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rtc-accent, #CA3D33);
+  font: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.rtc-stage--readonly .rtc-header,
+.rtc-stage--readonly .rtc-patient,
+.rtc-stage--readonly .rtc-section,
+.rtc-stage--readonly .rtc-signoff,
+.rtc-stage--readonly .rtc-footer,
+.rtc-stage--readonly .rtc-findings {
+  cursor: default;
+}
+
+.rtc-stage--readonly .rtc-header:hover,
+.rtc-stage--readonly .rtc-patient:hover,
+.rtc-stage--readonly .rtc-section:hover,
+.rtc-stage--readonly .rtc-signoff:hover,
+.rtc-stage--readonly .rtc-footer:hover {
+  border-color: transparent;
+  transform: none;
+  box-shadow: none;
+}
+
+.rtc-stage--readonly .rtc-page {
+  max-height: none;
+}
+
 @media (max-width: 960px) {
   .rtc-page {
     max-height: 420px;
@@ -250,6 +399,10 @@
   }
 
   .rtc-patient__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rtc-finding-card {
     grid-template-columns: 1fr;
   }
 }

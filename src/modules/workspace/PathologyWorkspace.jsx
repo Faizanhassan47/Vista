@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import {
   Calendar, Edit3, FileImage, Layers, ClipboardCheck, History, Columns, X,
   Plus, Search, Upload, UserRound, LogOut, ChevronDown, Trash2, Link2, Clock,
-  LayoutDashboard, UsersRound, BrainCircuit, Settings, Activity, ShieldCheck, Images, Palette
+  LayoutDashboard, UsersRound, BrainCircuit, Settings, Activity, ShieldCheck, Images
 } from 'lucide-react';
 import Empty from '../../components/EmptyState/EmptyState';
 import Field from '../../components/Field/Field';
@@ -144,6 +144,7 @@ export default function App() {
   const secondaryViewerRefs = useMemo(() => [viewerRef2, viewerRef3, viewerRef4], []);
   const [showRegistrationWorkspace, setShowRegistrationWorkspace] = useState(false);
   const [showCustomizeReport, setShowCustomizeReport] = useState(false);
+  const [templatesRevision, setTemplatesRevision] = useState(0);
   const canCustomizeReport = user?.role === SUPER_ADMIN_ROLE || user?.role === SYSTEM_ADMIN_ROLE;
   useEffect(() => {
     const requested = location.pathname === '/create-case' || searchParams.get('createCase') === '1';
@@ -155,10 +156,20 @@ export default function App() {
     setShowCreateCase(requested && isIntakeRole(user?.role));
   }, [location.pathname, searchParams, user?.role, navigate]);
 
-
-
-
   const selectedCase = cases.find((item) => item.id === selectedCaseId) || null;
+  const customizePreviewReport = useMemo(() => {
+    if (!selectedCase) return null;
+    return {
+      case_id: selectedCase.case_id,
+      patient_name: selectedCase.patient_name || selectedCase.patient_identifier || selectedCase.patient_id,
+      patient_identifier: selectedCase.patient_identifier || selectedCase.patient_id,
+      medical_record_number: selectedCase.medical_record_number,
+      specimen_type: selectedCase.specimen_type || selectedCase.description,
+      reviewer_name: selectedCase.reviewer || user?.display_name || user?.username,
+      status: selectedCase.status || 'Draft',
+      slides: selectedCase.slides || [],
+    };
+  }, [selectedCase, user]);
   const selectedSlide = selectedCase?.slides.find((slide) => slide.id === selectedSlideId) || null;
   const compareSlides = compareSlideIds.map((id) => selectedCase?.slides.find((slide) => slide.id === id)).filter(Boolean);
   const openSlides = selectedSlide ? [selectedSlide, ...compareSlides] : [];
@@ -898,18 +909,14 @@ export default function App() {
                 )}
                 {caseSection === 'report' && (
                   <section className="case-tab-page case-tab-page--report">
-                    {canCustomizeReport && (
-                      <div className="case-report-customize-bar">
-                        <button
-                          type="button"
-                          className="btn-control-secondary btn-customize-report"
-                          onClick={() => setShowCustomizeReport(true)}
-                        >
-                          <Palette size={15} /> Customize report
-                        </button>
-                      </div>
-                    )}
-                    <ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} />
+                    <ReportEditor
+                      selectedCase={selectedCase}
+                      selectSlide={selectSlide}
+                      setMessage={reportMessage}
+                      onReportFinalized={refresh}
+                      templatesRevision={templatesRevision}
+                      onCustomizeReport={canCustomizeReport ? () => setShowCustomizeReport(true) : null}
+                    />
                   </section>
                 )}
 
@@ -927,7 +934,7 @@ export default function App() {
                   </section>}
                   {inspectorTab === 'timeline' && <section className="review-panel inspector-tab-content"><h3>Audit & Case Timeline</h3>{timelineLoading ? <p>Loading…</p> : caseTimelineEvents.map((evt, idx) => <div key={idx} className="timeline-item"><strong>{evt.summary}</strong><time>{formatDate(evt.event_at)}</time></div>)}</section>}
                   {inspectorTab === 'links' && <section className="review-panel inspector-tab-content"><h3>Related Cases</h3>{linksLoading ? <p>Loading…</p> : caseRelatedLinks.map((link) => <div key={link.id} className="link-item"><strong>Case #{link.related_case_id}</strong></div>)}</section>}
-                  {inspectorTab === 'report' && <ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} />}
+                  {inspectorTab === 'report' && <ReportEditor selectedCase={selectedCase} selectSlide={selectSlide} setMessage={reportMessage} onReportFinalized={refresh} templatesRevision={templatesRevision} />}
                 </aside>
 
 {showSlideForm && !(selectedCase.slides || []).length && slideUploadForm}
@@ -1047,9 +1054,12 @@ export default function App() {
       >
         <div className="workspace-customize-report-body">
           <p className="workspace-customize-report-hint">
-            Create or edit report templates here. The live design preview appears only while you edit a template.
+            Edit branding and layout here. Live design uses the same template engine as Report Preview.
           </p>
-          <ReportTemplatesAdmin />
+          <ReportTemplatesAdmin
+            previewReport={customizePreviewReport}
+            onSaved={() => setTemplatesRevision((value) => value + 1)}
+          />
         </div>
       </Modal>
     </main>

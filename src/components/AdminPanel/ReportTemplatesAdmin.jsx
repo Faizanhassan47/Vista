@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FileText, Plus, Pencil, Trash2, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
+import { Building2, FileText, GitBranch, Lock, Plus, Pencil, Trash2, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
 import { platformService } from '../../services/platformService';
 import { adminApi } from '../../api/pages/admin';
 import { useAuth } from '../../modules/auth/AuthProvider';
-import { SUPER_ADMIN_ROLE } from '../../config/roles';
+import { SUPER_ADMIN_ROLE, SYSTEM_ADMIN_ROLE } from '../../config/roles';
 import Modal from '../Modal/Modal';
 import ReportTemplateCanvas from '../ReportEditor/ReportTemplateCanvas';
 import './ReportTemplatesAdmin.css';
@@ -27,6 +27,7 @@ const EMPTY_FORM = {
   colors: {
     heading: '#133C68',
     heading_fill: '#E4EFF8',
+    heading_fill_emphasis: '#CA3D33',
     accent: '#CA3D33',
     border: '#9FBFDA',
   },
@@ -64,9 +65,13 @@ function fileToDataUrl(file) {
 export default function ReportTemplatesAdmin({
   organizations: organizationsProp = [],
   branches: branchesProp = [],
+  /** Optional live case/report payload so Live Design matches Case Preview. */
+  previewReport = null,
+  onSaved,
 }) {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === SUPER_ADMIN_ROLE;
+  const isSystemAdmin = user?.role === SYSTEM_ADMIN_ROLE;
   const [templates, setTemplates] = useState([]);
   const [organizations, setOrganizations] = useState(organizationsProp);
   const [branches, setBranches] = useState(branchesProp);
@@ -120,8 +125,8 @@ export default function ReportTemplatesAdmin({
   }, [isSuperAdmin, organizationsProp.length, branchesProp.length]);
 
   const orgBranches = useMemo(
-    () => branches.filter((item) => String(item.organization_number) === String(form.org_id || user?.org_num || '')),
-    [branches, form.org_id, user?.org_num],
+    () => branches.filter((item) => String(item.organization_number) === String(form.org_id || '')),
+    [branches, form.org_id],
   );
 
   const lockedOrgLabel = useMemo(() => {
@@ -139,6 +144,27 @@ export default function ReportTemplatesAdmin({
       ? `${match.branch_name} (#${match.branch_number})`
       : (user.branch_name ? `${user.branch_name} (#${user.branch_num})` : `Branch #${user.branch_num}`);
   }, [branches, user]);
+
+  const selectedScopeLabel = useMemo(() => {
+    if (!isSuperAdmin) {
+      return { org: lockedOrgLabel, branch: lockedBranchLabel };
+    }
+    if (form.org_id === '' || form.org_id == null) {
+      return { org: 'All organizations', branch: 'Unscoped' };
+    }
+    const org = organizations.find((item) => String(item.organization_number) === String(form.org_id));
+    const orgLabel = org
+      ? `${org.organization_name} (#${org.organization_number})`
+      : `Organization #${form.org_id}`;
+    if (form.branch_id === '' || form.branch_id == null) {
+      return { org: orgLabel, branch: 'Whole organization' };
+    }
+    const branch = orgBranches.find((item) => String(item.branch_number) === String(form.branch_id));
+    const branchLabel = branch
+      ? `${branch.branch_name} (#${branch.branch_number})`
+      : `Branch #${form.branch_id}`;
+    return { org: orgLabel, branch: branchLabel };
+  }, [isSuperAdmin, lockedOrgLabel, lockedBranchLabel, form.org_id, form.branch_id, organizations, orgBranches]);
 
   const openCreate = () => {
     setEditing('new');
@@ -250,6 +276,12 @@ export default function ReportTemplatesAdmin({
     }
     setSaving(true);
     try {
+      const scopedOrgId = isSuperAdmin
+        ? (form.org_id === '' ? null : Number(form.org_id))
+        : (user?.org_num != null ? Number(user.org_num) : null);
+      const scopedBranchId = isSuperAdmin
+        ? (form.branch_id === '' ? null : Number(form.branch_id))
+        : (user?.branch_num != null ? Number(user.branch_num) : null);
       const body = {
         template_name: form.template_name.trim(),
         name: form.template_name.trim(),
@@ -262,8 +294,8 @@ export default function ReportTemplatesAdmin({
         colors: form.colors,
         sections: form.sections,
         layout: form.layout.map(({ label, ...rest }) => rest),
-        org_id: form.org_id === '' ? null : Number(form.org_id),
-        branch_id: form.branch_id === '' ? null : Number(form.branch_id),
+        org_id: scopedOrgId,
+        branch_id: scopedBranchId,
         active: true,
       };
       if (editing === 'new') {
@@ -275,6 +307,7 @@ export default function ReportTemplatesAdmin({
       }
       setEditing(null);
       await load();
+      onSaved?.();
     } catch (error) {
       toast.error(error.message || 'Could not save template');
     } finally {
@@ -356,43 +389,73 @@ export default function ReportTemplatesAdmin({
               <input value={form.subtitle} onChange={(e) => setForm((c) => ({ ...c, subtitle: e.target.value }))} />
             </label>
 
-            {isSuperAdmin ? (
-              <>
-                <label>
-                  <span>Organization</span>
-                  <select value={form.org_id} onChange={(e) => setForm((c) => ({ ...c, org_id: e.target.value, branch_id: '' }))}>
-                    <option value="">All / unscoped</option>
-                    {organizations.map((org) => (
-                      <option key={org.id || org.organization_number} value={org.organization_number}>
-                        {org.organization_name} (#{org.organization_number})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Branch (optional)</span>
-                  <select value={form.branch_id} onChange={(e) => setForm((c) => ({ ...c, branch_id: e.target.value }))}>
-                    <option value="">Whole organization</option>
-                    {orgBranches.map((branch) => (
-                      <option key={branch.id || branch.branch_number} value={branch.branch_number}>
-                        {branch.branch_name} (#{branch.branch_number})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            ) : (
-              <>
-                <label>
-                  <span>Organization</span>
-                  <input value={lockedOrgLabel} readOnly disabled />
-                </label>
-                <label>
-                  <span>Branch</span>
-                  <input value={lockedBranchLabel} readOnly disabled />
-                </label>
-              </>
-            )}
+            <fieldset className="report-templates-admin__scope">
+              <legend>Template audience</legend>
+              <p className="report-templates-admin__hint">
+                {isSuperAdmin
+                  ? 'Choose which organization and branch this template is for.'
+                  : 'This template is locked to your organization and branch.'}
+              </p>
+              {isSuperAdmin ? (
+                <div className="report-templates-admin__scope-grid">
+                  <label>
+                    <span>Organization</span>
+                    <select
+                      value={form.org_id}
+                      onChange={(e) => setForm((c) => ({ ...c, org_id: e.target.value, branch_id: '' }))}
+                      aria-label="Organization for this template"
+                    >
+                      <option value="">All / unscoped</option>
+                      {organizations.map((org) => (
+                        <option key={org.id || org.organization_number} value={org.organization_number}>
+                          {org.organization_name} (#{org.organization_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Branch</span>
+                    <select
+                      value={form.branch_id}
+                      onChange={(e) => setForm((c) => ({ ...c, branch_id: e.target.value }))}
+                      disabled={form.org_id === '' || form.org_id == null}
+                      aria-label="Branch for this template"
+                    >
+                      <option value="">Whole organization</option>
+                      {orgBranches.map((branch) => (
+                        <option key={branch.id || branch.branch_number} value={branch.branch_number}>
+                          {branch.branch_name} (#{branch.branch_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ) : (
+                <div className="report-templates-admin__scope-locked" aria-label="Your organization and branch">
+                  <div className="report-templates-admin__scope-chip">
+                    <Building2 size={15} aria-hidden="true" />
+                    <div>
+                      <span>Organization</span>
+                      <strong>{lockedOrgLabel}</strong>
+                    </div>
+                    <Lock size={13} aria-hidden="true" />
+                  </div>
+                  <div className="report-templates-admin__scope-chip">
+                    <GitBranch size={15} aria-hidden="true" />
+                    <div>
+                      <span>Branch</span>
+                      <strong>{lockedBranchLabel}</strong>
+                    </div>
+                    <Lock size={13} aria-hidden="true" />
+                  </div>
+                  {isSystemAdmin && (
+                    <p className="report-templates-admin__hint">
+                      Only Super Administrator can assign templates to another organization or branch.
+                    </p>
+                  )}
+                </div>
+              )}
+            </fieldset>
 
             <fieldset>
               <legend>Logo (PNG / JPG / SVG)</legend>
@@ -569,6 +632,8 @@ export default function ReportTemplatesAdmin({
 
           <ReportTemplateCanvas
             template={form}
+            report={previewReport}
+            scopeLabel={selectedScopeLabel}
             selectedBlockId={selectedBlockId}
             onSelectBlock={setSelectedBlockId}
             onReorder={reorderEnabledBlocks}
